@@ -1,0 +1,54 @@
+# TikTok Label Cleaner — Lồng Chim Trần Gia
+
+Kéo thả file PDF nhãn (Shipping label + Packing slip) tải từ TikTok Seller Center,
+công cụ sẽ:
+
+- Xoá các dòng `[QUÀ TẶNG KHÔNG BÁN] …` (xoá thật, không che trắng) và sửa lại `Qty Total`.
+- Gộp trang tràn → mỗi đơn đúng 1 trang nhãn.
+- Sắp xếp: nhóm theo Tên SP + Phân loại, SL tăng dần trong nhóm, nhóm cùng tên SP liền nhau.
+- In dải nhóm (`TRE GIÀ · THÁI ĐẤU · 2/5`), dấu to `x2`/`x3`, cờ `CÙNG KHÁCH 1/2`.
+- Trang tổng kết (danh sách nhặt hàng) ở đầu file, tuỳ chọn trang ngăn cách giữa các nhóm.
+- Xem trước PDF ngay trên màn hình; In ngay / Tải PDF / Tải CSV đối soát / Làm lại.
+
+**Mọi xử lý chạy trong trình duyệt. File không được gửi lên mạng.**
+Barcode, mã vận đơn, thông tin vận chuyển được giữ nguyên dạng vector (có test so từng điểm ảnh).
+Khổ giấy giữ nguyên như file gốc (A6 298×420pt) — khi in chọn **Tỉ lệ 100% / Kích thước thực**.
+
+## Chạy
+
+```bash
+npm install
+npm run dev          # mở http://localhost:5173 bằng Chrome hoặc Edge
+npm run build        # bản tĩnh trong dist/ — mở bằng bất kỳ web server tĩnh nào
+```
+
+## Test
+
+```bash
+npm test             # Vitest: parser, sắp xếp, dựng PDF, so ảnh barcode
+npm run test:e2e     # Playwright trên Chromium + Edge (lần đầu: npx playwright install chromium)
+node scripts/make-fixture.ts   # tạo lại fixtures/sample-34-orders.pdf (34 đơn giả, 65 trang)
+```
+
+- `fixtures/sample-34-orders.pdf` — nhãn GIẢ cùng bố cục, dữ liệu bịa, commit được.
+- `fixtures/private/` — nhãn THẬT để kiểm tra thêm; **đã gitignore** vì có thông tin khách.
+  Test trên file thật tự bỏ qua nếu thư mục này trống.
+
+## Cấu trúc
+
+| File | Việc |
+|---|---|
+| `src/core/contentStream.ts` | Tokenizer + thông dịch content stream; xoá lệnh vẽ chữ theo vùng |
+| `src/core/extract.ts` | pdfjs (chữ) + bộ thông dịch (đường kẻ) → `PageLayout` |
+| `src/core/parser.ts` | Nhãn TikTok → `Order[]` (xem `.claude/skills/tiktok-label-parser`) |
+| `src/core/arrange.ts` | Nhóm, sắp xếp, đánh dấu trùng khách |
+| `src/core/compose.ts` | Dựng PDF: ghép lát cắt vector, dải nhóm, trang tổng kết |
+| `src/core/pipeline.ts` | `analyzeFiles` → `buildOutput` |
+| `src/main.ts`, `src/ui/*` | Giao diện |
+
+## Quyết định còn mở
+
+- **Đơn nhiều SP khác nhau** — chưa chốt nên làm thành tuỳ chọn: gom vào nhóm "Đơn hỗn hợp"
+  ở cuối (mặc định) hoặc xếp theo SP chính (SL lớn nhất) kèm ghi "+ SP khác".
+- **Tên ngắn trên dải nhóm** — mặc định là tên SP đầy đủ (bị cắt bớt); đặt tên ngắn
+  như "TRE GIÀ" trong mục *Tên ngắn cho dải nhóm*, được lưu trên máy cho lần sau.
