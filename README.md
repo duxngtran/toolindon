@@ -46,9 +46,10 @@ node scripts/make-fixture.ts   # tạo lại fixtures/sample-34-orders.pdf (34 �
 | `src/core/pipeline.ts` | `analyzeFiles` → `buildOutput` |
 | `src/main.ts`, `src/ui/*` | Giao diện |
 
-## Quyết định còn mở
+## Quyết định
 
-- **Đơn nhiều SP khác nhau** — chưa chốt nên làm thành tuỳ chọn: gom vào nhóm "Đơn hỗn hợp"
-  ở cuối (mặc định) hoặc xếp theo SP chính (SL lớn nhất) kèm ghi "+ SP khác".
+- **Đơn nhiều SP khác nhau** (chốt 11/12/2026): gom vào nhóm "Đơn hỗn hợp" ở cuối file.
+  Phần lõi vẫn hỗ trợ cách "xếp theo SP chính + ghi '+ SP khác'" (`mixedMode: 'primary'`)
+  nhưng không hiện trên giao diện.
 - **Tên ngắn trên dải nhóm** — mặc định là tên SP đầy đủ (bị cắt bớt); đặt tên ngắn
   như "TRE GIÀ" trong mục *Tên ngắn cho dải nhóm*, được lưu trên máy cho lần sau.

@@ -9,6 +9,9 @@ import { browserPdfjs, renderPagesInto } from './ui/pdfjs.ts';
 import { printPdf } from './ui/print.ts';
 import { loadAliases, loadOptions, saveAliases, saveOptions, type UiOptions } from './ui/storage.ts';
 
+/** Đã chốt (11/12/2026): đơn nhiều SP khác nhau gom vào nhóm "Đơn hỗn hợp" ở cuối. */
+const MIXED_MODE = 'separate' as const;
+
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -106,7 +109,7 @@ async function rebuild() {
     do {
       state.pending = false;
       const fonts = await loadFonts();
-      state.result = await buildOutput(state.analysis, { ...state.opts, excluded: state.excluded, aliases: state.aliases }, fonts);
+      state.result = await buildOutput(state.analysis, { ...state.opts, mixedMode: MIXED_MODE, excluded: state.excluded, aliases: state.aliases }, fonts);
     } while (state.pending);
     if (state.url) URL.revokeObjectURL(state.url);
     state.url = URL.createObjectURL(new Blob([state.result.pdf as BlobPart], { type: 'application/pdf' }));
@@ -154,11 +157,6 @@ function renderOptions() {
     <label class="opt"><input type="checkbox" data-opt="${key}" ${o[key] ? 'checked' : ''}/>
       <span>${title}<small>${hint}</small></span></label>`;
   $('options').innerHTML = `
-    <div class="seg-title">Đơn nhiều sản phẩm khác nhau</div>
-    <div class="seg" role="radiogroup">
-      <label><input type="radio" name="mixed" value="separate" ${o.mixedMode === 'separate' ? 'checked' : ''}/>Gom vào nhóm "Đơn hỗn hợp" ở cuối</label>
-      <label><input type="radio" name="mixed" value="primary" ${o.mixedMode === 'primary' ? 'checked' : ''}/>Xếp theo SP chính, ghi "+ SP khác"</label>
-    </div>
     ${box('summaryPage', 'Trang tổng kết đầu file', 'Danh sách nhặt hàng: số lượng theo từng mẫu/phân loại')}
     ${box('groupBand', 'Dải ghi nhóm trên nhãn', 'Ví dụ "TRE GIÀ · THÁI ĐẤU · 2/5"')}
     ${box('qtyMarker', 'Đánh dấu to "x2", "x3"', 'Cho đơn có số lượng lớn hơn 1')}
@@ -170,13 +168,6 @@ function renderOptions() {
       (state.opts[key] as boolean) = el.checked;
       saveOptions(state.opts);
       if (key !== 'autoPrint') scheduleRebuild();
-    });
-  });
-  $('options').querySelectorAll<HTMLInputElement>('input[name=mixed]').forEach((el) => {
-    el.addEventListener('change', () => {
-      state.opts.mixedMode = el.value as UiOptions['mixedMode'];
-      saveOptions(state.opts);
-      scheduleRebuild();
     });
   });
 }
@@ -204,7 +195,7 @@ function renderOrders() {
   const a = state.analysis!;
   const r = state.result!;
   // hiện cả đơn đã bỏ chọn, theo đúng thứ tự nhóm
-  const { groups } = arrangeOrders(a.orders, { mixedMode: state.opts.mixedMode });
+  const { groups } = arrangeOrders(a.orders, { mixedMode: MIXED_MODE });
   const placedById = new Map(r.placed.map((p) => [p.order.orderId, p]));
   const alias = (name: string) => state.aliases[aliasKey(name)] || name;
 

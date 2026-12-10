@@ -1,8 +1,5 @@
 /** Lưu tùy chọn + tên ngắn trên máy (localStorage) — không gửi đi đâu. */
-import type { MixedMode } from '../core/arrange.ts';
-
 export interface UiOptions {
-  mixedMode: MixedMode;
   summaryPage: boolean;
   separatorPages: boolean;
   groupBand: boolean;
@@ -14,7 +11,6 @@ const KEY_OPTS = 'tlc.options.v1';
 const KEY_ALIAS = 'tlc.aliases.v1';
 
 export const DEFAULT_UI_OPTIONS: UiOptions = {
-  mixedMode: 'separate',
   summaryPage: true,
   separatorPages: false,
   groupBand: true,
