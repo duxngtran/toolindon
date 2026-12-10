@@ -23,30 +23,49 @@ describe('arrangeOrders', () => {
     { orderId: id(7), rows: [BIRD] },
   ]);
 
-  it('nhóm theo Tên SP + Phân loại, SL tăng dần trong nhóm, nhóm cùng tên đứng liền nhau', () => {
+  it('nhóm theo TÊN SP: các phân loại khác nhau của cùng SP nằm chung 1 nhóm', () => {
     const { groups, placed } = arrangeOrders(orders, { mixedMode: 'separate' });
-    expect(groups.map((g) => `${g.variant}|${g.orders.length}`)).toEqual([
-      'Vuông Cao|1', 'Vuông Đấu|3', // cùng tên SP khung lồng → liền nhau
-      'Size Lớn|2',
-      '|1', // nhóm Đơn hỗn hợp ở cuối
+    expect(groups.map((g) => `${g.isMixed ? 'MIX' : g.name.slice(0, 8)}|${g.orders.length}`)).toEqual([
+      '[Tự Ráp]|4', // Vuông Cao + Vuông Đấu chung 1 nhóm
+      'Lồng Chi|2',
+      'MIX|1', // nhóm Đơn hỗn hợp ở cuối
     ]);
-    expect(groups.at(-1)!.isMixed).toBe(true);
-    const vd = groups.find((g) => g.variant === 'Vuông Đấu')!;
-    expect(vd.orders.map((p) => p.qty)).toEqual([1, 1, 3]);
-    expect(vd.orders.map((p) => p.order.orderId)).toEqual([id(4), id(6), id(1)]); // ổn định khi SL bằng nhau
-    expect(vd.orders.map((p) => `${p.indexInGroup}/${p.groupSize}`)).toEqual(['1/3', '2/3', '3/3']);
+    const cage = groups[0];
+    // trong nhóm: cùng phân loại đứng liền nhau, rồi SL tăng dần, ổn định khi bằng nhau
+    expect(cage.orders.map((p) => `${p.variant}:${p.qty}`)).toEqual([
+      'Vuông Cao:1', 'Vuông Đấu:1', 'Vuông Đấu:1', 'Vuông Đấu:3',
+    ]);
+    expect(cage.orders.map((p) => p.order.orderId)).toEqual([id(3), id(4), id(6), id(1)]);
+    expect(cage.orders.map((p) => `${p.indexInGroup}/${p.groupSize}`)).toEqual(['1/4', '2/4', '3/4', '4/4']);
+    expect(cage.variants).toEqual([
+      { variant: 'Vuông Cao', orders: 1, qty: 1 },
+      { variant: 'Vuông Đấu', orders: 3, qty: 5 },
+    ]);
     expect(placed.map((p) => p.order.orderId)).toEqual([id(3), id(4), id(6), id(1), id(7), id(2), id(5)]);
+  });
+
+  it('đơn mua nhiều phân loại của CÙNG 1 SP không phải đơn hỗn hợp', () => {
+    const list = build([
+      { orderId: id(1), rows: [CAGE(VA, 1)] },
+      { orderId: id(2), rows: [CAGE(VA, 1), CAGE(VB, 1), GIFT_CARD] },
+    ]);
+    const { groups } = arrangeOrders(list, { mixedMode: 'separate' });
+    expect(groups).toHaveLength(1);
+    const two = groups[0].orders.find((p) => p.order.orderId === id(2))!;
+    expect(two.isMixed).toBe(false);
+    expect(two.qty).toBe(2);
+    expect(two.variant).toBe('Vuông Cao + Vuông Đấu');
   });
 
   it('chế độ "SP chính": đơn hỗn hợp vào nhóm SP có SL lớn nhất, ghi + SP khác', () => {
     const { groups } = arrangeOrders(orders, { mixedMode: 'primary' });
     expect(groups.some((g) => g.isMixed)).toBe(false);
-    const vd = groups.find((g) => g.variant === 'Vuông Đấu')!;
-    const mixed = vd.orders.find((p) => p.order.orderId === id(5))!;
+    const cage = groups[0];
+    const mixed = cage.orders.find((p) => p.order.orderId === id(5))!;
     expect(mixed.isMixed).toBe(true);
     expect(mixed.qty).toBe(3);
-    // SL tính theo SP chính để xếp, đơn hỗn hợp đứng sau đơn thuần cùng SL
-    expect(vd.orders.map((p) => p.order.orderId)).toEqual([id(4), id(6), id(5), id(1)]);
+    // xếp theo SL của SP chính, đơn hỗn hợp đứng sau đơn thuần cùng SL
+    expect(cage.orders.map((p) => p.order.orderId)).toEqual([id(3), id(4), id(6), id(5), id(1)]);
   });
 
   it('đánh dấu đơn trùng khách/địa chỉ', () => {

@@ -63,15 +63,16 @@ describe('file mẫu 34 đơn / 65 trang', () => {
     const { layouts } = await textOf(plain.pdf);
     const ids = parseOrders(layouts).map((o) => o.orderId);
     expect(ids).toEqual(plain.placed.map((p) => p.order.orderId));
-    // trong mỗi nhóm SL tăng dần, nhóm cùng tên SP liền nhau
-    const seenNames: string[] = [];
+    // mỗi tên SP chỉ có 1 nhóm; trong nhóm: cùng phân loại liền nhau, SL tăng dần
+    const names = plain.groups.filter((g) => !g.isMixed).map((g) => g.name);
+    expect(new Set(names).size).toBe(names.length);
     for (const g of plain.groups) {
-      const qtys = g.orders.map((p) => p.qty);
-      expect(qtys).toEqual([...qtys].sort((a, b) => a - b));
-      if (!g.isMixed) {
-        if (seenNames.length && seenNames.at(-1) !== g.name) expect(seenNames).not.toContain(g.name);
-        seenNames.push(g.name);
-      }
+      const seen: string[] = [];
+      g.orders.forEach((p, i) => {
+        const prev = g.orders[i - 1];
+        if (prev && prev.variant === p.variant) expect(p.qty).toBeGreaterThanOrEqual(prev.qty);
+        else { expect(seen).not.toContain(p.variant); seen.push(p.variant); }
+      });
     }
     expect(plain.groups.at(-1)!.isMixed).toBe(true);
   });

@@ -7,5 +7,5 @@ const fonts = { regular: new Uint8Array(fs.readFileSync('src/assets/BeVietnamPro
 const an = await analyzeFiles(files.map((f) => ({ name: f, bytes: new Uint8Array(fs.readFileSync(f)) })), pdfjs as any);
 const r = await buildOutput(an, { ...DEFAULT_BUILD_OPTIONS, separatorPages: true }, fonts);
 fs.writeFileSync(out + '.pdf', r.pdf);
-console.log(r.stats, r.groups.map((g) => g.variant + ':' + g.orders.length).join(', '));
+console.log(r.stats, r.groups.map((g) => g.name.slice(0, 20) + ':' + g.orders.length).join(', '));
 for (const i of [0, 1]) fs.writeFileSync(`${out}-p${i}.png`, (await renderPageRgba(r.pdf, i, 2)).png());

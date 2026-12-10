@@ -331,21 +331,44 @@ export class Composer {
     const maxW = w - m * 2;
     page.drawRectangle({ x: m, y: h - m - 26, width: maxW, height: 26, color: BLACK });
     page.drawText('NHÓM TIẾP THEO', { x: m + 8, y: h - m - 17.5, size: 11, font: this.bold, color: WHITE });
-    let y = h - m - 60;
     const title = g.isMixed ? 'ĐƠN HỖN HỢP' : this.aliasOf(g.name);
-    for (const line of wrap(this.bold, title, 20, maxW).slice(0, 5)) {
-      page.drawText(line, { x: m, y, size: 20, font: this.bold, color: BLACK });
-      y -= 25;
+    // chọn cỡ chữ lớn nhất mà vẫn chứa đủ tên + MỌI phân loại (không bao giờ cắt bớt)
+    const layout = (ts: number, vs: number) => {
+      const titleLines = wrap(this.bold, title, ts, maxW);
+      const rows = g.variants.map((v) => {
+        const q = `${v.qty}`;
+        const meta = `${v.orders} đơn`;
+        const qW = this.bold.widthOfTextAtSize(q, vs * 1.25);
+        const metaW = this.font.widthOfTextAtSize(meta, vs * 0.9);
+        return { q, meta, qW, metaW, lines: wrap(this.bold, (v.variant || '—').toLocaleUpperCase('vi'), vs, maxW - qW - metaW - 16) };
+      });
+      const lh = vs * 1.2;
+      const height = titleLines.length * ts * 1.25 + 10 + 26 + rows.reduce((s2, r) => s2 + r.lines.length * lh + 8, 0);
+      return { ts, vs, lh, titleLines, rows, height };
+    };
+    const avail = h - m - 60 - m;
+    let L = layout(20, 11);
+    for (const [ts, vs] of [[17, 10], [14, 9], [12, 8], [10, 7], [8, 6], [7, 5]]) {
+      if (L.height <= avail) break;
+      L = layout(ts, vs);
     }
-    if (!g.isMixed && g.variant) {
-      y -= 6;
-      for (const line of wrap(this.font, g.variant.toLocaleUpperCase('vi'), 15, maxW).slice(0, 3)) {
-        page.drawText(line, { x: m, y, size: 15, font: this.font, color: BLACK });
-        y -= 19;
-      }
+    let y = h - m - 40 - L.ts;
+    for (const line of L.titleLines) {
+      page.drawText(line, { x: m, y, size: L.ts, font: this.bold, color: BLACK });
+      y -= L.ts * 1.25;
     }
-    y -= 20;
+    y -= 10;
     page.drawText(`${g.orders.length} đơn · ${g.totalQty} sản phẩm`, { x: m, y, size: 16, font: this.bold, color: BLACK });
+    y -= 26;
+    // từng phân loại trong nhóm: tên · số đơn · SL
+    for (const r of L.rows) {
+      r.lines.forEach((t, i) => page.drawText(t, { x: m, y: y - i * L.lh, size: L.vs, font: this.bold, color: BLACK }));
+      page.drawText(r.meta, { x: w - m - r.qW - 10 - r.metaW, y, size: L.vs * 0.9, font: this.font, color: rgb(0.3, 0.3, 0.3) });
+      page.drawText(r.q, { x: w - m - r.qW, y: y - 1, size: L.vs * 1.25, font: this.bold, color: BLACK });
+      y -= r.lines.length * L.lh + 4;
+      page.drawRectangle({ x: m, y: y + L.vs * 0.7, width: maxW, height: 0.4, color: rgb(0.7, 0.7, 0.7) });
+      y -= 4;
+    }
     this.stats.separatorPages++;
     return page;
   }
