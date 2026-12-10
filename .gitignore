@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+test-results
+playwright-report
+*.local
+# Nhãn thật có thông tin khách — KHÔNG commit
+fixtures/private/
