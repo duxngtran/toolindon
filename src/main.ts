@@ -158,7 +158,7 @@ function renderOptions() {
       <span>${title}<small>${hint}</small></span></label>`;
   $('options').innerHTML = `
     ${box('summaryPage', 'Trang tổng kết đầu file', 'Danh sách nhặt hàng: số lượng theo từng mẫu/phân loại')}
-    ${box('groupBand', 'Dải ghi nhóm trên nhãn', 'Ví dụ "TRE GIÀ · THÁI ĐẤU · 2/5"')}
+    ${box('groupBand', 'Dải ghi nhóm trên nhãn', 'Ví dụ "TRE GIÀ · THÁI ĐẤU · SL 2"')}
     ${box('qtyMarker', 'Đánh dấu to "x2", "x3"', 'Cho đơn có số lượng lớn hơn 1')}
     ${box('separatorPages', 'Trang ngăn cách giữa các nhóm', 'Thêm 1 trang ghi tên nhóm trước mỗi nhóm')}
     ${box('autoPrint', 'Tự mở hộp thoại in khi xử lý xong', 'Áp dụng cho lần thả file tiếp theo')}`;

@@ -7,7 +7,7 @@ công cụ sẽ:
 - Gộp trang tràn → mỗi đơn đúng 1 trang nhãn.
 - Sắp xếp: nhóm theo **tên SP** (mọi phân loại của cùng SP chung 1 nhóm); trong nhóm các đơn
   cùng phân loại đứng liền nhau, SL tăng dần. Đơn mua nhiều phân loại của cùng 1 SP vẫn thuộc nhóm đó.
-- In dải nhóm (`TRE GIÀ · THÁI ĐẤU · 2/5`), dấu to `x2`/`x3`, cờ `CÙNG KHÁCH 1/2`.
+- In dải nhóm: tên SP, phân loại và SL của SKU (`TRE GIÀ` / `THÁI ĐẤU · SL 2`), dấu to `x2`/`x3`, cờ `CÙNG KHÁCH 1/2`.
 - Trang tổng kết (danh sách nhặt hàng) ở đầu file, tuỳ chọn trang ngăn cách giữa các nhóm.
 - Xem trước PDF ngay trên màn hình; In ngay / Tải PDF / Tải CSV đối soát / Làm lại.
 
