@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { arrangeOrders, customerKey } from './arrange';
+import { parseOrders } from './parser';
+import { CAGE, GIFT_CARD, fakeFile, type FakeOrder, type FakeRow } from './testkit';
+
+const BIRD: FakeRow = { name: ['Lồng Chim Chào Mào Inox'], variant: ['Size Lớn'], qty: 1 };
+const id = (n: number) => '5870000000000000' + String(n).padStart(2, '0');
+
+function build(list: FakeOrder[]) {
+  return parseOrders(fakeFile(list));
+}
+
+describe('arrangeOrders', () => {
+  const VA = ['Vuông', 'Đấu'];
+  const VB = ['Vuông', 'Cao'];
+  const orders = build([
+    { orderId: id(1), rows: [GIFT_CARD, CAGE(VA, 3)] },
+    { orderId: id(2), rows: [{ ...BIRD, qty: 2 }] },
+    { orderId: id(3), rows: [CAGE(VB, 1), GIFT_CARD] },
+    { orderId: id(4), rows: [CAGE(VA, 1)] },
+    { orderId: id(5), rows: [CAGE(VA, 2), BIRD] }, // hỗn hợp
+    { orderId: id(6), rows: [CAGE(VA, 1), GIFT_CARD] },
+    { orderId: id(7), rows: [BIRD] },
+  ]);
+
+  it('nhóm theo Tên SP + Phân loại, SL tăng dần trong nhóm, nhóm cùng tên đứng liền nhau', () => {
+    const { groups, placed } = arrangeOrders(orders, { mixedMode: 'separate' });
+    expect(groups.map((g) => `${g.variant}|${g.orders.length}`)).toEqual([
+      'Vuông Cao|1', 'Vuông Đấu|3', // cùng tên SP khung lồng → liền nhau
+      'Size Lớn|2',
+      '|1', // nhóm Đơn hỗn hợp ở cuối
+    ]);
+    expect(groups.at(-1)!.isMixed).toBe(true);
+    const vd = groups.find((g) => g.variant === 'Vuông Đấu')!;
+    expect(vd.orders.map((p) => p.qty)).toEqual([1, 1, 3]);
+    expect(vd.orders.map((p) => p.order.orderId)).toEqual([id(4), id(6), id(1)]); // ổn định khi SL bằng nhau
+    expect(vd.orders.map((p) => `${p.indexInGroup}/${p.groupSize}`)).toEqual(['1/3', '2/3', '3/3']);
+    expect(placed.map((p) => p.order.orderId)).toEqual([id(3), id(4), id(6), id(1), id(7), id(2), id(5)]);
+  });
+
+  it('chế độ "SP chính": đơn hỗn hợp vào nhóm SP có SL lớn nhất, ghi + SP khác', () => {
+    const { groups } = arrangeOrders(orders, { mixedMode: 'primary' });
+    expect(groups.some((g) => g.isMixed)).toBe(false);
+    const vd = groups.find((g) => g.variant === 'Vuông Đấu')!;
+    const mixed = vd.orders.find((p) => p.order.orderId === id(5))!;
+    expect(mixed.isMixed).toBe(true);
+    expect(mixed.qty).toBe(3);
+    // SL tính theo SP chính để xếp, đơn hỗn hợp đứng sau đơn thuần cùng SL
+    expect(vd.orders.map((p) => p.order.orderId)).toEqual([id(4), id(6), id(5), id(1)]);
+  });
+
+  it('đánh dấu đơn trùng khách/địa chỉ', () => {
+    const list = build([
+      { orderId: id(1), recipient: 'Nguyễn Văn A', rows: [CAGE(VA, 1)] },
+      { orderId: id(2), recipient: 'Trần B', rows: [CAGE(VA, 1)] },
+      { orderId: id(3), recipient: 'Nguyễn  Văn A', rows: [BIRD] },
+    ]);
+    const { placed } = arrangeOrders(list, { mixedMode: 'separate' });
+    const a = placed.filter((p) => p.sameCustomer);
+    expect(a.map((p) => p.order.orderId).sort()).toEqual([id(1), id(3)]);
+    expect(a.map((p) => `${p.sameCustomer!.index}/${p.sameCustomer!.count}`).sort()).toEqual(['1/2', '2/2']);
+    expect(placed.find((p) => p.order.orderId === id(2))!.sameCustomer).toBeUndefined();
+  });
+
+  it('customerKey bỏ qua khác biệt hoa/thường, dấu cách', () => {
+    const [o1, o2] = build([
+      { orderId: id(1), recipient: 'Lê C', address: ['Số 1 Ngõ 2,', 'Hà Nội'], rows: [BIRD] },
+      { orderId: id(2), recipient: 'lê  c', address: ['Số 1 ngõ 2,', 'Hà  Nội'], rows: [BIRD] },
+    ]);
+    expect(customerKey(o1)).toBe(customerKey(o2));
+  });
+});
