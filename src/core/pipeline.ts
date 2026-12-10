@@ -57,6 +57,8 @@ export interface BuildResult {
   picking: PickLine[];
   stats: BuildStats;
   csv: string;
+  /** orderId → các trang (0-based) của đơn trong PDF kết quả */
+  pageMap: Record<string, number[]>;
 }
 
 export async function analyzeFiles(files: SourceFile[], pdfjs: PdfjsLike, onProgress?: (msg: string) => void): Promise<Analysis> {
@@ -91,9 +93,14 @@ export async function buildOutput(analysis: Analysis, opts: BuildOptions, fonts:
 
   const W = chosen[0]?.pages[0].width ?? 298;
   const H = chosen[0]?.pages[0].height ?? 420;
+  const pageMap: Record<string, number[]> = {};
   for (const g of groups) {
     if (opts.separatorPages) composer.addSeparator(g, W, H);
-    for (const p of g.orders) composer.composeOrder(p);
+    for (const p of g.orders) {
+      const start = composer.out.getPageCount();
+      const n = composer.composeOrder(p).length;
+      pageMap[p.order.orderId] = Array.from({ length: n }, (_, i) => start + i);
+    }
   }
 
   const giftRowsRemoved = chosen.reduce((s, o) => s + giftRows(o).length, 0);
@@ -106,6 +113,9 @@ export async function buildOutput(analysis: Analysis, opts: BuildOptions, fonts:
     composer.addSummary(placed, statsLine({ orders: chosen.length, giftRowsRemoved, pagesIn: analysis.totalPages, pagesOut }, true), W, H);
   }
 
+  if (composer.stats.summaryPages) {
+    for (const k of Object.keys(pageMap)) pageMap[k] = pageMap[k].map((i) => i + composer.stats.summaryPages);
+  }
   const pdf = await composer.save();
   const stats: BuildStats = {
     orders: chosen.length,
@@ -115,5 +125,5 @@ export async function buildOutput(analysis: Analysis, opts: BuildOptions, fonts:
     summaryPages: composer.stats.summaryPages,
     separatorPages: composer.stats.separatorPages,
   };
-  return { pdf, placed, groups, picking: pickingList(placed), stats, csv: ordersCsv(placed) };
+  return { pdf, placed, groups, picking: pickingList(placed), stats, csv: ordersCsv(placed), pageMap };
 }
