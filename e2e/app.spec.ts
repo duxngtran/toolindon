@@ -75,3 +75,10 @@ test('tải CSV đối soát', async ({ page }) => {
   expect(text.charCodeAt(0)).toBe(0xfeff);
   expect(text.trim().split('\n')).toHaveLength(35);
 });
+
+test('đơn nhiều SP khác nhau luôn gom vào nhóm "Đơn hỗn hợp" ở cuối', async ({ page }) => {
+  await dropFile(page, SAMPLE);
+  await expect(page.locator('#stats')).toContainText('34 đơn', { timeout: 60_000 });
+  await expect(page.locator('#orders .group-title').last()).toContainText('Đơn hỗn hợp');
+  await expect(page.locator('#options input[type=radio]')).toHaveCount(0);
+});
