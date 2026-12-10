@@ -12,7 +12,7 @@ import {
   PDFArray, PDFDocument, PDFName, PDFRef, StandardFonts, concatTransformationMatrix, drawObject,
   popGraphicsState, pushGraphicsState, rgb, type PDFFont, type PDFPage,
 } from 'pdf-lib';
-import { MIXED_KEY, type OrderGroup, type PlacedOrder } from './arrange.ts';
+import { MIXED_KEY, distinctProducts, type OrderGroup, type PlacedOrder } from './arrange.ts';
 import { removeTextInRegions, type Rect } from './contentStream.ts';
 import { getPageContent } from './pdfStreams.ts';
 import { pickingList } from './summary.ts';
@@ -310,12 +310,17 @@ export class Composer {
     const maxW = boxW - pad * 2;
     const mixedGroup = p.groupKey === MIXED_KEY;
     const line1 = mixedGroup ? 'ĐƠN HỖN HỢP' : this.aliasOf(p.name);
-    const suffixParts = [`${p.indexInGroup}/${p.groupSize}`];
+    // dòng 2: phân loại · SL của SKU (thay cho số thứ tự trong nhóm)
+    const suffixParts = [`SL ${p.qty}`];
     if (p.sameCustomer) suffixParts.push(`CÙNG KHÁCH ${p.sameCustomer.index}/${p.sameCustomer.count}`);
     const suffix = ' · ' + suffixParts.join(' · ');
+    const mainVariants = distinctProducts(p.order).filter((d) => aliasKey(d.name) === aliasKey(p.name));
     const head = mixedGroup
-      ? `${new Set(p.order.rows.filter((r) => !r.isGift).map((r) => r.name + r.variant)).size} SẢN PHẨM`
-      : p.variant.toLocaleUpperCase('vi') + (p.isMixed ? ' + SP KHÁC' : '');
+      ? `${distinctProducts(p.order).length} SẢN PHẨM`
+      : mainVariants.length > 1
+        // nhiều phân loại của cùng SP: ghi SL riêng từng phân loại
+        ? mainVariants.map((d) => `${d.variant.toLocaleUpperCase('vi')} (${d.qty})`).join(' + ')
+        : p.variant.toLocaleUpperCase('vi') + (p.isMixed ? ' + SP KHÁC' : '');
     const l1 = fitText(this.bold, line1, maxW, 8, 5.5);
     page.drawText(l1.text, { x: x0 + pad, y: y0 + h - 7.6, size: l1.size, font: this.bold, color: WHITE });
     const size2 = 6.6;

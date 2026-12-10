@@ -82,10 +82,14 @@ describe('file mẫu 34 đơn / 65 trang', () => {
     for (const l of layouts) expect([l.width, l.height]).toEqual([298, 420]);
   });
 
-  it('dải nhóm và dấu xN có mặt; trùng khách được đánh dấu', async () => {
+  it('dải nhóm ghi tên SP, phân loại, SL của SKU (không còn số thứ tự i/n); có xN, trùng khách', async () => {
     const { pages } = await textOf(plain.pdf);
-    const all = pages.join('\n');
-    expect(all).toMatch(/1\/\d+/);
+    plain.placed.forEach((p, i) => {
+      const t = pages[i];
+      expect(t).toContain(`SL ${p.qty}`);
+      if (!p.isMixed) expect(t.normalize('NFC')).toContain(p.variant.split(' + ')[0].toLocaleUpperCase('vi'));
+      expect(t).not.toMatch(new RegExp(`· ${p.indexInGroup}/${p.groupSize}\\b`));
+    });
     const x2 = plain.placed.filter((p) => p.qty === 2).length;
     expect(pages.filter((t) => /\bx2\b/.test(t))).toHaveLength(x2);
     expect(pages.filter((t) => t.includes('CÙNG KHÁCH'))).toHaveLength(2);
