@@ -53,6 +53,9 @@ export interface OrderPageInfo {
   /** Dải chỉ gồm "In transit by" + header bảng (dùng cho trang nối tiếp) */
   tableHeaderBand?: Band;
   qtyTotalBand?: Band;
+  /** Vị trí chữ "Qty Total:" và con số đi kèm (nếu tách được) */
+  qtyTotalLabel?: { x: number; y: number; w: number; fs: number };
+  qtyTotalNumber?: { x: number; y: number; w: number; fs: number };
   footerBand?: Band;
   /** Vị trí dòng "In transit by" để đặt dải nhóm */
   inTransit?: { x: number; y: number; w: number; fs: number };

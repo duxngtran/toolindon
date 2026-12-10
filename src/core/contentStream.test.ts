@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tokenize, interpret, removeTextInRegions } from './contentStream';
+import { IDENTITY, tokenize, interpret, removeTextInRegions } from './contentStream.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const dec = (b: Uint8Array) => new TextDecoder('latin1').decode(b);
@@ -46,6 +46,16 @@ describe('interpret', () => {
     expect(paths).toHaveLength(2);
     expect(paths[0]).toMatchObject({ x0: 10, y0: 20, x1: 200, y1: 21 });
     expect(paths[1]).toMatchObject({ x0: 5, y0: 5, x1: 55, y1: 7 });
+  });
+});
+
+describe('interpret + Form XObject', () => {
+  it('đi vào form, áp Matrix và cắt đường kẻ theo BBox', () => {
+    const form = enc('0 10 300 1 re f 0 500 300 1 re f');
+    const { paths } = interpret(enc('q 1 0 0 1 0 100 cm /S1 Do Q'), IDENTITY, (name) =>
+      name === '/S1' ? { bytes: form, matrix: IDENTITY, bbox: [0, 0, 300, 50] } : null);
+    expect(paths).toHaveLength(1);
+    expect(paths[0]).toMatchObject({ y0: 110, y1: 111 });
   });
 });
 

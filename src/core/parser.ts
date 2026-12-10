@@ -11,7 +11,7 @@
  * Trang tràn: chỉ có header bảng + Qty Total + footer, cùng Order ID.
  * Xem thêm .claude/skills/tiktok-label-parser/SKILL.md
  */
-import type { Band, HLine, Order, OrderPageInfo, OrderRow, PageLayout, TextItem } from './types';
+import type { Band, HLine, Order, OrderPageInfo, OrderRow, PageLayout, TextItem } from './types.ts';
 
 const GIFT_RE = /^\s*\[\s*QUÀ TẶNG KHÔNG BÁN\s*\]/iu;
 export const isGiftName = (name: string) => GIFT_RE.test(name.normalize('NFC'));
@@ -114,7 +114,11 @@ function scanPage(layout: PageLayout): PageScan {
     if (totalLabel) {
       info.qtyTotalBand = band;
       const m = /Qty Total:\s*(\d+)/.exec(inside.map((it) => it.str).join(' '));
-      const num = m ? +m[1] : +(inside.find((it) => it !== totalLabel && /^\d+$/.test(it.str.trim()))?.str ?? NaN);
+      const numItem = inside.find((it) => it !== totalLabel && /^\d+$/.test(it.str.trim()) && it.x > totalLabel.x);
+      const num = m ? +m[1] : +(numItem?.str ?? NaN);
+      const pick = (i: TextItem) => ({ x: i.x, y: i.y, w: i.w, fs: i.fs });
+      info.qtyTotalLabel = pick(totalLabel);
+      if (numItem) info.qtyTotalNumber = pick(numItem);
       scan.qtyTotal = Number.isFinite(num) ? num : null;
       continue;
     }

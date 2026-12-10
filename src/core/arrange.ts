@@ -6,7 +6,7 @@
  *    'primary' → xếp theo SP chính (SL lớn nhất) và ghi "+ SP khác".
  *  - Đánh dấu đơn trùng khách/địa chỉ.
  */
-import { productRows, type Order, type OrderRow } from './types';
+import { productRows, type Order, type OrderRow } from './types.ts';
 
 export type MixedMode = 'separate' | 'primary';
 

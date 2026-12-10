@@ -2,7 +2,7 @@
  * Dựng PageLayout giả theo đúng toạ độ đo được trên nhãn TikTok thật
  * (khổ 298×420pt). Chỉ dùng cho test.
  */
-import type { HLine, PageLayout, TextItem } from './types';
+import type { HLine, PageLayout, TextItem } from './types.ts';
 
 const T = (str: string, x: number, y: number, fs = 7.3, w = str.length * fs * 0.5): TextItem => ({ str, x, y, w, fs });
 const full = (y: number): HLine => ({ y0: y, y1: y + 0.6, x0: 5.8, x1: 292.3 });

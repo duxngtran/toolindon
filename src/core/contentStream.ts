@@ -127,7 +127,15 @@ const apply = (m: Matrix, x: number, y: number): [number, number] =>
 const TEXT_SHOW = new Set(['Tj', 'TJ', "'", '"']);
 const PAINT = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*']);
 
-export function interpret(bytes: Uint8Array, initialCtm: Matrix = IDENTITY) {
+export interface FormXObject {
+  bytes: Uint8Array;
+  matrix: Matrix;
+  bbox: [number, number, number, number];
+  resolve?: FormResolver;
+}
+export type FormResolver = (name: string) => FormXObject | null;
+
+export function interpret(bytes: Uint8Array, initialCtm: Matrix = IDENTITY, resolveForm?: FormResolver, depth = 0) {
   const toks = tokenize(bytes);
   const texts: TextShow[] = [];
   const paths: PaintedPath[] = [];
@@ -186,6 +194,20 @@ export function interpret(bytes: Uint8Array, initialCtm: Matrix = IDENTITY) {
       }
       case 'n': pathPts = []; break; // kết thúc path không vẽ (thường sau W clip)
       case 'Do': {
+        const form = depth < 8 ? resolveForm?.(operands[operands.length - 1]?.raw ?? '') : null;
+        if (form) {
+          const fctm = mul(form.matrix, ctm);
+          const [bx0, by0, bx1, by1] = form.bbox;
+          const c = [apply(fctm, bx0, by0), apply(fctm, bx1, by1), apply(fctm, bx0, by1), apply(fctm, bx1, by0)];
+          const clip = { x0: Math.min(...c.map((p) => p[0])), x1: Math.max(...c.map((p) => p[0])), y0: Math.min(...c.map((p) => p[1])), y1: Math.max(...c.map((p) => p[1])) };
+          const sub = interpret(form.bytes, fctm, form.resolve, depth + 1);
+          for (const p of sub.paths) {
+            const x0 = Math.max(p.x0, clip.x0), x1 = Math.min(p.x1, clip.x1);
+            const y0 = Math.max(p.y0, clip.y0), y1 = Math.min(p.y1, clip.y1);
+            if (x1 > x0 && y1 > y0) paths.push({ ...p, x0, x1, y0, y1 });
+          }
+          break;
+        }
         const [x0, y0] = apply(ctm, 0, 0); const [x1, y1] = apply(ctm, 1, 1);
         paths.push({ x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1), op: 'Do' });
         break;

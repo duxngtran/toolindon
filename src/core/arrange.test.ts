@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { arrangeOrders, customerKey } from './arrange';
-import { parseOrders } from './parser';
-import { CAGE, GIFT_CARD, fakeFile, type FakeOrder, type FakeRow } from './testkit';
+import { arrangeOrders, customerKey } from './arrange.ts';
+import { parseOrders } from './parser.ts';
+import { CAGE, GIFT_CARD, fakeFile, type FakeOrder, type FakeRow } from './testkit.ts';
 
 const BIRD: FakeRow = { name: ['Lồng Chim Chào Mào Inox'], variant: ['Size Lớn'], qty: 1 };
 const id = (n: number) => '5870000000000000' + String(n).padStart(2, '0');
