@@ -96,6 +96,11 @@ describe('file mẫu 34 đơn / 65 trang', () => {
     expect(pages[0]).toContain('DANH SÁCH NHẶT HÀNG');
     expect(pages.length).toBe(34 + full.groups.length + full.stats.summaryPages);
     expect(full.stats.pagesOut).toBe(pages.length);
+    // pageMap trỏ đúng trang của từng đơn (sau trang tổng kết + trang ngăn cách)
+    for (const p of full.placed.slice(0, 5)) {
+      const [idx] = full.pageMap[p.order.orderId];
+      expect(pages[idx]).toContain(p.order.orderId);
+    }
   });
 
   it('bỏ chọn đơn thì đơn đó không có trong kết quả', async () => {
