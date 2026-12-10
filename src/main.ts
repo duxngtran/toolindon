@@ -202,7 +202,7 @@ function renderOrders() {
   $('orders').innerHTML = groups.map((g) => `
     <div>
       <div class="group-title">${esc(g.key === MIXED_KEY ? 'Đơn hỗn hợp' : alias(g.name))}
-        <span>${esc(g.key === MIXED_KEY ? '' : g.variant)} · ${g.orders.length} đơn</span></div>
+        <span>${g.key === MIXED_KEY ? '' : `${g.variants.length} phân loại · `}${g.orders.length} đơn</span></div>
       ${g.orders.map((p) => {
         const o = p.order;
         const on = !state.excluded.has(o.orderId);
@@ -213,6 +213,7 @@ function renderOrders() {
           <input type="checkbox" data-id="${o.orderId}" ${on ? 'checked' : ''} aria-label="In đơn ${o.orderId}" />
           <div class="order-main">
             <div class="order-name" title="${esc(o.recipientName)}">${esc(o.recipientName || '(không rõ tên)')}</div>
+            ${p.variant ? `<div class="order-variant">${esc(p.variant)}</div>` : ''}
             <div class="order-meta">
               ${p.qty > 1 ? `<span class="tag tag-qty">x${p.qty}</span>` : ''}
               ${gifts ? `<span class="tag tag-gift">−${gifts} quà</span>` : ''}

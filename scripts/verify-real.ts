@@ -15,7 +15,7 @@ for (const o of an.orders) if (o.printedQtyTotal !== null && o.printedQtyTotal !
 const r = await buildOutput(an, { ...DEFAULT_BUILD_OPTIONS, summaryPage: true }, fonts);
 fs.writeFileSync(outPrefix + '.pdf', r.pdf);
 console.log('Ra:', r.stats, (r.pdf.length / 1024).toFixed(0) + 'KB');
-console.log('Nhóm:', r.groups.map((g) => `${g.isMixed ? 'HỖN HỢP' : g.name.slice(0, 22) + '|' + g.variant}: ${g.orders.map((p) => p.qty).join(',')}`).join('\n      '));
+console.log('Nhóm:', r.groups.map((g) => `${g.isMixed ? 'HỖN HỢP' : g.name.slice(0, 22)}: ${g.orders.map((p) => p.variant + ' x' + p.qty).join(', ')}`).join('\n      '));
 const lay = await extractLayouts(r.pdf, 0, pdfjs as any);
 const text = lay.map((l) => l.items.map((i) => i.str).join(' '));
 const out = parseOrders(lay.slice(r.stats.summaryPages));

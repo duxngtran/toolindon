@@ -5,7 +5,8 @@ công cụ sẽ:
 
 - Xoá các dòng `[QUÀ TẶNG KHÔNG BÁN] …` (xoá thật, không che trắng) và sửa lại `Qty Total`.
 - Gộp trang tràn → mỗi đơn đúng 1 trang nhãn.
-- Sắp xếp: nhóm theo Tên SP + Phân loại, SL tăng dần trong nhóm, nhóm cùng tên SP liền nhau.
+- Sắp xếp: nhóm theo **tên SP** (mọi phân loại của cùng SP chung 1 nhóm); trong nhóm các đơn
+  cùng phân loại đứng liền nhau, SL tăng dần. Đơn mua nhiều phân loại của cùng 1 SP vẫn thuộc nhóm đó.
 - In dải nhóm (`TRE GIÀ · THÁI ĐẤU · 2/5`), dấu to `x2`/`x3`, cờ `CÙNG KHÁCH 1/2`.
 - Trang tổng kết (danh sách nhặt hàng) ở đầu file, tuỳ chọn trang ngăn cách giữa các nhóm.
 - Xem trước PDF ngay trên màn hình; In ngay / Tải PDF / Tải CSV đối soát / Làm lại.

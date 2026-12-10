@@ -1,7 +1,9 @@
 /**
  * Sắp xếp & nhóm đơn để đóng gói:
- *  - Nhóm theo Tên SP + Phân loại; nhóm cùng tên SP đứng liền nhau.
- *  - Trong nhóm: số lượng tăng dần (giữ thứ tự gốc khi bằng nhau).
+ *  - Nhóm theo TÊN SP (mọi phân loại của cùng 1 SP chung 1 nhóm).
+ *  - Trong nhóm: cùng phân loại đứng liền nhau, rồi số lượng tăng dần
+ *    (giữ thứ tự gốc khi bằng nhau).
+ *  - Đơn mua nhiều phân loại của CÙNG 1 SP vẫn thuộc nhóm SP đó (không phải hỗn hợp).
  *  - Đơn nhiều SP khác nhau: 'separate' → nhóm "Đơn hỗn hợp" ở cuối;
  *    'primary' → xếp theo SP chính (SL lớn nhất) và ghi "+ SP khác".
  *  - Đánh dấu đơn trùng khách/địa chỉ.
@@ -19,6 +21,7 @@ export interface PlacedOrder {
   groupKey: string;
   /** SP dùng để xếp (SP chính) */
   name: string;
+  /** Phân loại của SP chính; nhiều phân loại thì nối bằng " + " */
   variant: string;
   /** Tổng SL thật (không tính quà) */
   qty: number;
@@ -28,10 +31,13 @@ export interface PlacedOrder {
   sameCustomer?: { index: number; count: number };
 }
 
+export interface VariantCount { variant: string; orders: number; qty: number }
+
 export interface OrderGroup {
   key: string;
   name: string;
-  variant: string;
+  /** Các phân loại trong nhóm, theo thứ tự xuất hiện trong file kết quả */
+  variants: VariantCount[];
   isMixed: boolean;
   orders: PlacedOrder[];
   totalQty: number;
@@ -42,6 +48,8 @@ const collator = new Intl.Collator('vi', { sensitivity: 'base', numeric: true })
 
 const norm = (s: string) => s.normalize('NFC').toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim();
 export const productKey = (name: string, variant: string) => `${norm(name)}\u0000${norm(variant)}`;
+
+export const nameKey = (name: string) => norm(name);
 
 export function customerKey(o: Order): string {
   return [o.recipientName, o.address, o.phone].map(norm).join('|');
@@ -59,12 +67,25 @@ export function distinctProducts(o: Order): { name: string; variant: string; qty
   return [...map.values()];
 }
 
+/** Gom các dòng SP theo tên: mỗi tên SP → các phân loại + tổng SL */
+function productsByName(o: Order) {
+  const map = new Map<string, { name: string; variants: { variant: string; qty: number }[]; qty: number }>();
+  for (const p of distinctProducts(o)) {
+    const k = nameKey(p.name);
+    const e = map.get(k) ?? { name: p.name, variants: [], qty: 0 };
+    e.variants.push({ variant: p.variant, qty: p.qty });
+    e.qty += p.qty;
+    map.set(k, e);
+  }
+  return [...map.values()];
+}
+
 export function arrangeOrders(orders: Order[], opts: ArrangeOptions): { groups: OrderGroup[]; placed: PlacedOrder[] } {
   const groups = new Map<string, OrderGroup>();
-  const sortKey = new Map<PlacedOrder, [number, number, number]>();
+  const sortKey = new Map<PlacedOrder, { variant: string; qty: number; mixed: number; idx: number }>();
 
   orders.forEach((order, idx) => {
-    const prods = distinctProducts(order);
+    const prods = productsByName(order);
     const totalQty = prods.reduce((s, p) => s + p.qty, 0);
     const isMixed = prods.length !== 1;
     let key: string; let name = ''; let variant = ''; let mainQty = totalQty;
@@ -72,33 +93,41 @@ export function arrangeOrders(orders: Order[], opts: ArrangeOptions): { groups: 
       key = MIXED_KEY;
     } else {
       const main = prods.reduce((a, b) => (b.qty > a.qty ? b : a));
-      name = main.name; variant = main.variant; mainQty = main.qty;
-      key = productKey(name, variant);
+      name = main.name;
+      variant = [...main.variants].sort((a, b) => collator.compare(a.variant, b.variant)).map((v) => v.variant).join(' + ');
+      mainQty = main.qty;
+      key = nameKey(name);
     }
     let g = groups.get(key);
     if (!g) {
-      g = { key, name, variant, isMixed: key === MIXED_KEY, orders: [], totalQty: 0 };
+      g = { key, name, variants: [], isMixed: key === MIXED_KEY, orders: [], totalQty: 0 };
       groups.set(key, g);
     }
     const p: PlacedOrder = { order, groupKey: key, name, variant, qty: totalQty, isMixed, indexInGroup: 0, groupSize: 0 };
     g.orders.push(p);
     g.totalQty += totalQty;
-    // xếp theo SL của SP chính (đơn thuần: = tổng SL)
-    sortKey.set(p, [mainQty, isMixed ? 1 : 0, idx]);
+    // xếp theo phân loại, rồi SL của SP chính (đơn thuần: = tổng SL)
+    sortKey.set(p, { variant, qty: mainQty, mixed: isMixed ? 1 : 0, idx });
   });
 
   const sorted = [...groups.values()].sort((a, b) => {
     if (a.isMixed !== b.isMixed) return a.isMixed ? 1 : -1;
-    return collator.compare(a.name, b.name) || collator.compare(a.variant, b.variant);
+    return collator.compare(a.name, b.name);
   });
 
   const placed: PlacedOrder[] = [];
   for (const g of sorted) {
     g.orders.sort((a, b) => {
       const ka = sortKey.get(a)!; const kb = sortKey.get(b)!;
-      return ka[0] - kb[0] || ka[1] - kb[1] || ka[2] - kb[2];
+      return collator.compare(ka.variant, kb.variant) || ka.qty - kb.qty || ka.mixed - kb.mixed || ka.idx - kb.idx;
     });
     g.orders.forEach((p, i) => { p.indexInGroup = i + 1; p.groupSize = g.orders.length; });
+    if (!g.isMixed) {
+      for (const p of g.orders) {
+        const v = g.variants.find((x) => x.variant === p.variant);
+        if (v) { v.orders++; v.qty += p.qty; } else g.variants.push({ variant: p.variant, orders: 1, qty: p.qty });
+      }
+    }
     placed.push(...g.orders);
   }
 
