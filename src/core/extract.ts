@@ -1,0 +1,73 @@
+/**
+ * Đọc PDF → PageLayout[] (chữ + đường kẻ ngang).
+ * pdfjs được truyền vào để dùng được cả trên trình duyệt (bản thường + worker)
+ * lẫn Node (bản legacy) trong test.
+ */
+import { PDFDocument } from 'pdf-lib';
+import { interpret } from './contentStream';
+import { getPageContent } from './pdfStreams';
+import type { HLine, PageLayout, TextItem } from './types';
+
+export interface PdfjsLike {
+  getDocument(src: { data: Uint8Array; verbosity?: number; isEvalSupported?: boolean }): {
+    promise: Promise<{
+      numPages: number;
+      getPage(n: number): Promise<{
+        view: number[];
+        getTextContent(): Promise<{ items: unknown[] }>;
+        cleanup?: () => void;
+      }>;
+    }>;
+    destroy(): Promise<void>;
+  };
+}
+
+interface RawItem { str?: string; transform?: number[]; width?: number }
+
+export function thinHorizontalLines(content: Uint8Array): HLine[] {
+  return interpret(content).paths
+    .filter((p) => p.op !== 'Do' && p.op !== 'BI' && p.y1 - p.y0 < 1.5 && p.x1 - p.x0 > 3)
+    .map((p) => ({ x0: p.x0, x1: p.x1, y0: p.y0, y1: p.y1 }));
+}
+
+export async function extractLayouts(bytes: Uint8Array, fileIndex: number, pdfjs: PdfjsLike): Promise<PageLayout[]> {
+  // pdfjs có thể "chiếm" buffer → truyền bản sao
+  const task = pdfjs.getDocument({ data: bytes.slice(), verbosity: 0, isEvalSupported: false });
+  const pdf = await task.promise;
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  const libPages = doc.getPages();
+  const out: PageLayout[] = [];
+  try {
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      const [vx0, vy0, vx1, vy1] = page.view;
+      const items: TextItem[] = [];
+      for (const raw of tc.items as RawItem[]) {
+        if (!raw.str || !raw.transform) continue;
+        const t = raw.transform;
+        items.push({
+          str: raw.str,
+          x: t[4],
+          y: t[5],
+          w: raw.width ?? 0,
+          fs: Math.hypot(t[2], t[3]),
+          rotated: Math.abs(t[1]) > 1e-3 || Math.abs(t[2]) > 1e-3,
+        });
+      }
+      const libPage = libPages[p - 1];
+      out.push({
+        fileIndex,
+        pageIndex: p - 1,
+        width: vx1 - vx0,
+        height: vy1 - vy0,
+        items,
+        hLines: libPage ? thinHorizontalLines(getPageContent(doc, libPage)) : [],
+      });
+      page.cleanup?.();
+    }
+  } finally {
+    await task.destroy();
+  }
+  return out;
+}
