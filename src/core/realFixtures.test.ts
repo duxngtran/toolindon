@@ -79,3 +79,50 @@ describe.skipIf(!has)('nhãn thật — dựng PDF', () => {
     expect(diff).toBe(0);
   });
 });
+
+/** Mọi file PDF thả vào fixtures/private/ đều được kiểm tra tự động. */
+const PRIVATE_DIR = 'fixtures/private';
+const privateFiles = fs.existsSync(PRIVATE_DIR)
+  ? fs.readdirSync(PRIVATE_DIR).filter((f) => f.toLowerCase().endsWith('.pdf'))
+  : [];
+
+describe.skipIf(!privateFiles.length)('mọi nhãn thật trong fixtures/private', () => {
+  it.each(privateFiles)('%s: sạch quà, 1 trang/đơn, Qty Total đúng, đúng thứ tự, phần vận chuyển nguyên vẹn', async (name) => {
+    const { analyzeFiles, buildOutput, DEFAULT_BUILD_OPTIONS } = await import('./pipeline.ts');
+    const { renderPageRgba } = await import('./testRender.ts');
+    const fonts = {
+      regular: new Uint8Array(fs.readFileSync('src/assets/BeVietnamPro_400Regular.ttf')),
+      bold: new Uint8Array(fs.readFileSync('src/assets/BeVietnamPro_700Bold.ttf')),
+    };
+    const src = new Uint8Array(fs.readFileSync(`${PRIVATE_DIR}/${name}`));
+    const PJ = pdfjs as unknown as PdfjsLike;
+    const an = await analyzeFiles([{ name, bytes: src }], PJ);
+    expect(an.orders.length).toBeGreaterThan(0);
+    expect(an.fallbackOrderIds).toEqual([]);
+    const r = await buildOutput(an, { ...DEFAULT_BUILD_OPTIONS, summaryPage: false }, fonts);
+    expect(r.stats.pagesOut).toBe(an.orders.length);
+
+    const layouts = await extractLayouts(r.pdf, 0, PJ);
+    for (const l of layouts) {
+      expect([l.width, l.height]).toEqual([an.orders[0].pages[0].width, an.orders[0].pages[0].height]);
+      expect(l.items.map((i) => i.str).join(' ').normalize('NFC')).not.toMatch(/QUÀ TẶNG KHÔNG BÁN/i);
+    }
+    const out = parseOrders(layouts);
+    expect(out.map((o) => o.orderId)).toEqual(r.placed.map((p) => p.order.orderId));
+    for (const o of out) {
+      expect(o.pages).toHaveLength(1);
+      expect(o.printedQtyTotal).toBe(productQty(o));
+    }
+
+    // so phần vận chuyển (trên "In transit by") với bản gốc cho tối đa 8 nhãn
+    for (const p of r.placed.slice(0, 8)) {
+      const pg = p.order.pages[0];
+      const a = await renderPageRgba(src, pg.pageIndex, 1.5);
+      const b = await renderPageRgba(r.pdf, r.pageMap[p.order.orderId][0], 1.5);
+      const rows = Math.floor((pg.height - (pg.inTransit!.y + 20)) * 1.5);
+      let diff = 0;
+      for (let i = 0; i < rows * a.width * 4; i++) if (Math.abs(a.data[i] - b.data[i]) > 8) diff++;
+      expect(diff, p.order.orderId).toBe(0);
+    }
+  }, 300_000);
+});
