@@ -1,0 +1,440 @@
+/**
+ * Dựng PDF kết quả.
+ *
+ * Mỗi nhãn được ghép lại từ các "lát cắt ngang" của trang gốc:
+ *   [phần vận chuyển + header bảng] [các dòng SP thật] [Qty Total] [footer]
+ * Mỗi lát là một Form XObject vector (BBox = dải đó) → barcode, QR, mã vận
+ * đơn được giữ nguyên từng nét, không rasterize. Dòng quà tặng và con số
+ * Qty Total cũ bị XOÁ THẬT khỏi content stream, không chỉ che trắng.
+ */
+import fontkit from '@pdf-lib/fontkit';
+import {
+  PDFArray, PDFDocument, PDFName, PDFRef, StandardFonts, concatTransformationMatrix, drawObject,
+  popGraphicsState, pushGraphicsState, rgb, type PDFFont, type PDFPage,
+} from 'pdf-lib';
+import { MIXED_KEY, type OrderGroup, type PlacedOrder } from './arrange.ts';
+import { removeTextInRegions, type Rect } from './contentStream.ts';
+import { getPageContent } from './pdfStreams.ts';
+import { pickingList } from './summary.ts';
+import { productQty, type Band, type Order, type OrderPageInfo } from './types.ts';
+
+export interface Fonts { regular: Uint8Array; bold: Uint8Array }
+
+export interface ComposeOptions {
+  summaryPage: boolean;
+  separatorPages: boolean;
+  groupBand: boolean;
+  qtyMarker: boolean;
+  /** Tên ngắn tự đặt cho từng SP: aliasKey(name) → tên ngắn */
+  aliases: Record<string, string>;
+}
+
+export interface ComposeStats {
+  labelPages: number;
+  summaryPages: number;
+  separatorPages: number;
+}
+
+const BIG = 1e5;
+const pageKey = (p: { fileIndex: number; pageIndex: number }) => `${p.fileIndex}:${p.pageIndex}`;
+export const aliasKey = (name: string) => name.normalize('NFC').toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim();
+const BLACK = rgb(0, 0, 0);
+const WHITE = rgb(1, 1, 1);
+const DEFAULT_QTY_ROW_H = 13.4;
+
+/** Vùng chữ cần xoá trên từng trang nguồn (dòng quà + số Qty Total cũ). */
+function removalRegions(order: Order): Map<string, Rect[]> {
+  const map = new Map<string, Rect[]>();
+  const add = (p: OrderPageInfo, r: Rect) => map.set(pageKey(p), [...(map.get(pageKey(p)) ?? []), r]);
+  for (const row of order.rows) {
+    if (row.isGift) add(order.pages[row.pageRef], { x0: -BIG, x1: BIG, y0: row.band.bottom, y1: row.band.top });
+  }
+  for (const p of order.pages) {
+    if (!p.qtyTotalBand) continue;
+    const x0 = p.qtyTotalNumber ? p.qtyTotalNumber.x - 0.5 : -BIG;
+    add(p, { x0, x1: BIG, y0: p.qtyTotalBand.bottom, y1: p.qtyTotalBand.top });
+  }
+  return map;
+}
+
+function fitText(font: PDFFont, text: string, maxW: number, size: number, minSize: number) {
+  let s = size;
+  while (s > minSize && font.widthOfTextAtSize(text, s) > maxW) s -= 0.25;
+  if (font.widthOfTextAtSize(text, s) <= maxW) return { text, size: s };
+  let t = text;
+  while (t.length > 1 && font.widthOfTextAtSize(t + '…', s) > maxW) t = t.slice(0, -1);
+  return { text: t.trimEnd() + '…', size: s };
+}
+
+function wrap(font: PDFFont, text: string, size: number, maxW: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? `${cur} ${w}` : w;
+    if (font.widthOfTextAtSize(t, size) <= maxW || !cur) cur = t;
+    else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [''];
+}
+
+export class Composer {
+  private resRefs = new Map<string, PDFRef>();
+  private cleaned = new Map<string, Uint8Array>();
+  private forms = new Map<string, PDFRef>();
+  private removals = new Map<string, Rect[]>();
+  stats: ComposeStats = { labelPages: 0, summaryPages: 0, separatorPages: 0 };
+
+  readonly out: PDFDocument;
+  private srcDocs: PDFDocument[];
+  private font: PDFFont;
+  private bold: PDFFont;
+  private helv: PDFFont;
+  private helvBold: PDFFont;
+  private opts: ComposeOptions;
+
+  private constructor(
+    out: PDFDocument, srcDocs: PDFDocument[], font: PDFFont, bold: PDFFont,
+    helv: PDFFont, helvBold: PDFFont, opts: ComposeOptions,
+  ) {
+    this.out = out; this.srcDocs = srcDocs; this.font = font; this.bold = bold;
+    this.helv = helv; this.helvBold = helvBold; this.opts = opts;
+  }
+
+  static async create(srcBytes: Uint8Array[], orders: Order[], fonts: Fonts, opts: ComposeOptions) {
+    const out = await PDFDocument.create();
+    out.registerFontkit(fontkit);
+    out.setTitle('Nhãn TikTok đã làm sạch');
+    out.setCreator('TikTok Label Cleaner — Lồng Chim Trần Gia');
+    const srcDocs = await Promise.all(srcBytes.map((b) => PDFDocument.load(b, { ignoreEncryption: true, updateMetadata: false })));
+    const c = new Composer(
+      out, srcDocs,
+      await out.embedFont(fonts.regular, { subset: true }),
+      await out.embedFont(fonts.bold, { subset: true }),
+      await out.embedFont(StandardFonts.Helvetica),
+      await out.embedFont(StandardFonts.HelveticaBold),
+      opts,
+    );
+    for (const o of orders) for (const [k, r] of removalRegions(o)) c.removals.set(k, [...(c.removals.get(k) ?? []), ...r]);
+    await c.copyResources(orders);
+    return c;
+  }
+
+  /** Chép Resources của mọi trang cần dùng — mỗi file 1 lần để font/ảnh không bị nhân bản. */
+  private async copyResources(orders: Order[]) {
+    const need = new Map<number, Set<number>>();
+    for (const o of orders) for (const p of o.pages) {
+      if (!need.has(p.fileIndex)) need.set(p.fileIndex, new Set());
+      need.get(p.fileIndex)!.add(p.pageIndex);
+    }
+    const ctx = this.out.context;
+    for (const [fi, set] of need) {
+      const idx = [...set].sort((a, b) => a - b);
+      const copied = await this.out.copyPages(this.srcDocs[fi], idx);
+      copied.forEach((cp, i) => {
+        const res = cp.node.get(PDFName.of('Resources'));
+        const ref = res instanceof PDFRef ? res : ctx.register(res ?? ctx.obj({}));
+        this.resRefs.set(`${fi}:${idx[i]}`, ref);
+        // bỏ trang tạm + content đã chép (không dùng tới)
+        const contents = cp.node.get(PDFName.of('Contents'));
+        if (contents instanceof PDFRef) ctx.delete(contents);
+        else if (contents instanceof PDFArray) contents.asArray().forEach((r) => r instanceof PDFRef && ctx.delete(r));
+        ctx.delete(cp.ref);
+      });
+    }
+  }
+
+  private cleanedContent(p: OrderPageInfo): Uint8Array {
+    const k = pageKey(p);
+    let c = this.cleaned.get(k);
+    if (!c) {
+      const doc = this.srcDocs[p.fileIndex];
+      c = removeTextInRegions(getPageContent(doc, doc.getPage(p.pageIndex)), this.removals.get(k) ?? []);
+      this.cleaned.set(k, c);
+    }
+    return c;
+  }
+
+  /** Form XObject chỉ gồm dải `band` của trang (chữ ngoài dải cũng bị bỏ). */
+  private sliceForm(p: OrderPageInfo, band: Band): PDFRef {
+    const k = `${pageKey(p)}:${band.bottom.toFixed(2)}:${band.top.toFixed(2)}`;
+    let ref = this.forms.get(k);
+    if (!ref) {
+      const bytes = removeTextInRegions(this.cleanedContent(p), [
+        { x0: -BIG, x1: BIG, y0: band.top, y1: BIG },
+        { x0: -BIG, x1: BIG, y0: -BIG, y1: band.bottom },
+      ]);
+      const stream = this.out.context.flateStream(bytes, {
+        Type: 'XObject', Subtype: 'Form', FormType: 1,
+        BBox: [-BIG, band.bottom, BIG, band.top],
+        Resources: this.resRefs.get(pageKey(p))!,
+      });
+      ref = this.out.context.register(stream);
+      this.forms.set(k, ref);
+    }
+    return ref;
+  }
+
+  /** Đặt dải `band` của trang nguồn sao cho mép trên của dải nằm ở `destTop`. */
+  private place(page: PDFPage, src: OrderPageInfo, band: Band, destTop: number) {
+    const name = page.node.newXObject('Sl', this.sliceForm(src, band));
+    page.pushOperators(
+      pushGraphicsState(),
+      concatTransformationMatrix(1, 0, 0, 1, 0, destTop - band.top),
+      drawObject(name),
+      popGraphicsState(),
+    );
+  }
+
+  private newPage(w: number, h: number) {
+    return this.out.addPage([w, h]);
+  }
+
+  /** Vẽ lại số Qty Total, căn phải đúng chỗ số cũ. */
+  private drawQtyNumber(page: PDFPage, src: OrderPageInfo, qty: number, dy: number) {
+    const num = src.qtyTotalNumber;
+    const label = src.qtyTotalLabel!;
+    const txt = String(qty);
+    if (num) {
+      const size = num.fs;
+      const right = num.x + num.w;
+      page.drawText(txt, { x: right - this.helv.widthOfTextAtSize(txt, size), y: num.y + dy, size, font: this.helv, color: BLACK });
+    } else {
+      // không tách được số → vẽ lại cả nhãn
+      const t = `Qty Total: ${txt}`;
+      const size = label.fs;
+      page.drawText(t, { x: src.tableX1 - this.helvBold.widthOfTextAtSize(t, size), y: label.y + dy, size, font: this.helvBold, color: BLACK });
+    }
+  }
+
+  /** Dựng nhãn cho 1 đơn; trả về các trang đã tạo. */
+  composeOrder(p: PlacedOrder): PDFPage[] {
+    const o = p.order;
+    const pages = o.composable ? this.composeCompact(o) : this.composeFallback(o);
+    if (pages[0] && o.pages[0].inTransit) this.drawStrip(pages[0], o.pages[0], p);
+    this.stats.labelPages += pages.length;
+    return pages;
+  }
+
+  private composeCompact(o: Order): PDFPage[] {
+    const p0 = o.pages[0];
+    const W = p0.width; const H = p0.height;
+    const qty = productQty(o);
+    const qtySrc = o.pages.find((pg) => pg.qtyTotalBand);
+    const footerSrc = o.pages.find((pg) => pg.footerBand)!;
+    const qtyH = qtySrc ? qtySrc.qtyTotalBand!.top - qtySrc.qtyTotalBand!.bottom : DEFAULT_QTY_ROW_H;
+    const footerH = footerSrc.footerBand!.top - footerSrc.footerBand!.bottom;
+    const pages: PDFPage[] = [];
+
+    let page = this.newPage(W, H);
+    pages.push(page);
+    this.place(page, p0, p0.topBand!, H);
+    let cursor = p0.topBand!.bottom;
+    let rowsOnPage = 0;
+
+    const continuation = () => {
+      page = this.newPage(W, H);
+      pages.push(page);
+      const hb = p0.tableHeaderBand!;
+      this.place(page, p0, hb, H - 6);
+      cursor = H - 6 - (hb.top - hb.bottom);
+      rowsOnPage = 0;
+    };
+
+    const rows = o.rows.filter((r) => !r.isGift);
+    rows.forEach((row, i) => {
+      const h = row.band.top - row.band.bottom;
+      const reserve = i === rows.length - 1 ? qtyH + footerH : 0;
+      if (rowsOnPage > 0 && cursor - h - reserve < 0) continuation();
+      this.place(page, o.pages[row.pageRef], row.band, cursor);
+      cursor -= h;
+      rowsOnPage++;
+    });
+    if (cursor - qtyH - footerH < 0) continuation();
+
+    if (qtySrc) {
+      const band = qtySrc.qtyTotalBand!;
+      this.place(page, qtySrc, band, cursor);
+      this.drawQtyNumber(page, qtySrc, qty, cursor - band.top);
+    } else {
+      const size = 7.3;
+      const t = String(qty);
+      const nx = p0.tableX1 - this.helv.widthOfTextAtSize(t, size);
+      page.drawText(t, { x: nx, y: cursor - 8.7, size, font: this.helv, color: BLACK });
+      const label = 'Qty Total: ';
+      page.drawText(label, { x: nx - this.helvBold.widthOfTextAtSize(label, size), y: cursor - 8.7, size, font: this.helvBold, color: BLACK });
+      page.drawRectangle({ x: p0.tableX0, y: cursor - qtyH + 0.3, width: p0.tableX1 - p0.tableX0, height: 0.5, color: BLACK });
+    }
+    cursor -= qtyH;
+    this.place(page, footerSrc, footerSrc.footerBand!, cursor);
+    return pages;
+  }
+
+  /** Không đủ thông tin bố cục → giữ nguyên từng trang (vẫn xoá chữ quà, sửa Qty Total). */
+  private composeFallback(o: Order): PDFPage[] {
+    const qty = productQty(o);
+    return o.pages.map((src) => {
+      const page = this.newPage(src.width, src.height);
+      this.place(page, src, { top: src.height + 1, bottom: -1 }, src.height + 1);
+      if (src.qtyTotalBand && src.qtyTotalLabel) this.drawQtyNumber(page, src, qty, 0);
+      return page;
+    });
+  }
+
+  private aliasOf(name: string) {
+    return (this.opts.aliases[aliasKey(name)] || name).toLocaleUpperCase('vi');
+  }
+
+  /** Dải nhóm + dấu xN, đặt bên phải dòng "In transit by" (vùng trống sẵn có trên nhãn). */
+  private drawStrip(page: PDFPage, info: OrderPageInfo, p: PlacedOrder) {
+    const it = info.inTransit!;
+    const x1 = info.tableX1;
+    const y0 = it.y - 2.2;
+    const h = 17;
+    let right = x1;
+    if (this.opts.qtyMarker && p.qty > 1) {
+      const t = `x${p.qty}`;
+      const size = 15;
+      const w = Math.max(30, this.bold.widthOfTextAtSize(t, size) + 8);
+      page.drawRectangle({ x: x1 - w, y: y0, width: w, height: h, color: BLACK });
+      page.drawText(t, { x: x1 - w / 2 - this.bold.widthOfTextAtSize(t, size) / 2, y: y0 + 3.6, size, font: this.bold, color: WHITE });
+      right = x1 - w - 2;
+    }
+    if (!this.opts.groupBand) return;
+    const x0 = Math.max(it.x + it.w + 6, info.width * 0.37);
+    const boxW = right - x0;
+    if (boxW < 40) return;
+    page.drawRectangle({ x: x0, y: y0, width: boxW, height: h, color: BLACK });
+    const pad = 3;
+    const maxW = boxW - pad * 2;
+    const mixedGroup = p.groupKey === MIXED_KEY;
+    const line1 = mixedGroup ? 'ĐƠN HỖN HỢP' : this.aliasOf(p.name);
+    const suffixParts = [`${p.indexInGroup}/${p.groupSize}`];
+    if (p.sameCustomer) suffixParts.push(`CÙNG KHÁCH ${p.sameCustomer.index}/${p.sameCustomer.count}`);
+    const suffix = ' · ' + suffixParts.join(' · ');
+    const head = mixedGroup
+      ? `${new Set(p.order.rows.filter((r) => !r.isGift).map((r) => r.name + r.variant)).size} SẢN PHẨM`
+      : p.variant.toLocaleUpperCase('vi') + (p.isMixed ? ' + SP KHÁC' : '');
+    const l1 = fitText(this.bold, line1, maxW, 8, 5.5);
+    page.drawText(l1.text, { x: x0 + pad, y: y0 + h - 7.6, size: l1.size, font: this.bold, color: WHITE });
+    const size2 = 6.6;
+    const sufW = this.bold.widthOfTextAtSize(suffix, size2);
+    const l2 = fitText(this.font, head, Math.max(10, maxW - sufW), size2, 5);
+    page.drawText(l2.text, { x: x0 + pad, y: y0 + 2.6, size: l2.size, font: this.font, color: WHITE });
+    page.drawText(suffix, { x: x0 + pad + this.font.widthOfTextAtSize(l2.text, l2.size), y: y0 + 2.6, size: size2, font: this.bold, color: WHITE });
+  }
+
+  addSeparator(g: OrderGroup, w: number, h: number) {
+    const page = this.newPage(w, h);
+    const m = 18;
+    const maxW = w - m * 2;
+    page.drawRectangle({ x: m, y: h - m - 26, width: maxW, height: 26, color: BLACK });
+    page.drawText('NHÓM TIẾP THEO', { x: m + 8, y: h - m - 17.5, size: 11, font: this.bold, color: WHITE });
+    let y = h - m - 60;
+    const title = g.isMixed ? 'ĐƠN HỖN HỢP' : this.aliasOf(g.name);
+    for (const line of wrap(this.bold, title, 20, maxW).slice(0, 5)) {
+      page.drawText(line, { x: m, y, size: 20, font: this.bold, color: BLACK });
+      y -= 25;
+    }
+    if (!g.isMixed && g.variant) {
+      y -= 6;
+      for (const line of wrap(this.font, g.variant.toLocaleUpperCase('vi'), 15, maxW).slice(0, 3)) {
+        page.drawText(line, { x: m, y, size: 15, font: this.font, color: BLACK });
+        y -= 19;
+      }
+    }
+    y -= 20;
+    page.drawText(`${g.orders.length} đơn · ${g.totalQty} sản phẩm`, { x: m, y, size: 16, font: this.bold, color: BLACK });
+    this.stats.separatorPages++;
+    return page;
+  }
+
+  /** Trang picking list — chèn vào đầu file. */
+  addSummary(placed: PlacedOrder[], statsLine: string, w: number, h: number) {
+    const list = pickingList(placed);
+    const m = 12;
+    const cols = { name: m, variant: m + 128, orders: w - m - 52, qty: w - m - 22 };
+    const nameW = cols.variant - cols.name - 6;
+    const varW = cols.orders - cols.variant - 6;
+    const size = 7;
+    const lh = 8.6;
+    const pages: PDFPage[] = [];
+    let page!: PDFPage;
+    let y = 0;
+    const start = (first: boolean) => {
+      page = this.out.insertPage(pages.length, [w, h]);
+      pages.push(page);
+      y = h - m;
+      if (first) {
+        page.drawText('DANH SÁCH NHẶT HÀNG', { x: m, y: y - 14, size: 14, font: this.bold, color: BLACK });
+        y -= 28;
+        page.drawText(statsLine, { x: m, y, size: 8, font: this.font, color: BLACK });
+        y -= 11;
+        const now = new Date();
+        page.drawText(`Tạo lúc ${now.toLocaleString('vi-VN')} · In ở tỉ lệ 100% / Kích thước thực`, { x: m, y, size: 6.5, font: this.font, color: rgb(0.3, 0.3, 0.3) });
+        y -= 14;
+      } else {
+        page.drawText('DANH SÁCH NHẶT HÀNG (tiếp)', { x: m, y: y - 10, size: 10, font: this.bold, color: BLACK });
+        y -= 22;
+      }
+      page.drawRectangle({ x: m, y: y - 3, width: w - m * 2, height: 12, color: BLACK });
+      page.drawText('Sản phẩm', { x: cols.name + 2, y, size, font: this.bold, color: WHITE });
+      page.drawText('Phân loại', { x: cols.variant, y, size, font: this.bold, color: WHITE });
+      page.drawText('Đơn', { x: cols.orders, y, size, font: this.bold, color: WHITE });
+      page.drawText('SL', { x: cols.qty + 4, y, size, font: this.bold, color: WHITE });
+      y -= 13;
+    };
+    start(true);
+    let totalQty = 0;
+    for (const line of list) {
+      const alias = this.opts.aliases[aliasKey(line.name)];
+      const nameLines = alias
+        ? [...wrap(this.bold, alias.toLocaleUpperCase('vi'), size, nameW), ...wrap(this.font, line.name, 5.5, nameW).slice(0, 2)]
+        : wrap(this.font, line.name, size, nameW);
+      const varLines = wrap(this.bold, line.variant || '—', size, varW);
+      const rowH = Math.max(nameLines.length, varLines.length) * lh + 3;
+      if (y - rowH < m + 40) start(false);
+      nameLines.forEach((t, i) => page.drawText(t, {
+        x: cols.name + 2, y: y - i * lh, size: alias && i === 0 ? size : alias ? 5.5 : size,
+        font: alias && i === 0 ? this.bold : this.font, color: BLACK,
+      }));
+      varLines.forEach((t, i) => page.drawText(t, { x: cols.variant, y: y - i * lh, size, font: this.bold, color: BLACK }));
+      page.drawText(String(line.orders), { x: cols.orders + 2, y, size, font: this.font, color: BLACK });
+      const q = String(line.qty);
+      page.drawText(q, { x: w - m - 4 - this.bold.widthOfTextAtSize(q, 10), y: y - 1, size: 10, font: this.bold, color: BLACK });
+      y -= rowH;
+      page.drawRectangle({ x: m, y: y + lh - 3.5, width: w - m * 2, height: 0.4, color: rgb(0.6, 0.6, 0.6) });
+      totalQty += line.qty;
+    }
+    y -= 4;
+    page.drawText(`Tổng: ${totalQty} sản phẩm`, { x: w - m - this.bold.widthOfTextAtSize(`Tổng: ${totalQty} sản phẩm`, 9), y, size: 9, font: this.bold, color: BLACK });
+    y -= 16;
+
+    // đơn trùng khách
+    const dupes = new Map<string, PlacedOrder[]>();
+    for (const p of placed) if (p.sameCustomer) {
+      const k = p.order.recipientName + '|' + p.order.address;
+      dupes.set(k, [...(dupes.get(k) ?? []), p]);
+    }
+    if (dupes.size) {
+      if (y < m + 40) start(false);
+      page.drawText('Đơn trùng khách — nên gói chung:', { x: m, y, size: 8, font: this.bold, color: BLACK });
+      y -= 11;
+      for (const list2 of dupes.values()) {
+        const t = `• ${list2[0].order.recipientName}: ${list2.length} đơn (…${list2.map((p) => p.order.orderId.slice(-6)).join(', …')})`;
+        for (const l of wrap(this.font, t, 7, w - m * 2)) {
+          if (y < m) start(false);
+          page.drawText(l, { x: m, y, size: 7, font: this.font, color: BLACK });
+          y -= 9;
+        }
+      }
+    }
+    this.stats.summaryPages = pages.length;
+    return pages;
+  }
+
+  async save(): Promise<Uint8Array> {
+    return this.out.save({ useObjectStreams: true });
+  }
+}

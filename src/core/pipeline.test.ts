@@ -1,0 +1,138 @@
+import fs from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { analyzeFiles, buildOutput, DEFAULT_BUILD_OPTIONS, type Analysis, type BuildResult } from './pipeline.ts';
+import { extractLayouts, type PdfjsLike } from './extract.ts';
+import { parseOrders } from './parser.ts';
+import { productQty } from './types.ts';
+import { renderPageRgba } from './testRender.ts';
+
+const PDFJS = pdfjs as unknown as PdfjsLike;
+const fonts = {
+  regular: new Uint8Array(fs.readFileSync('src/assets/BeVietnamPro_400Regular.ttf')),
+  bold: new Uint8Array(fs.readFileSync('src/assets/BeVietnamPro_700Bold.ttf')),
+};
+const SAMPLE = 'fixtures/sample-34-orders.pdf';
+
+async function textOf(pdf: Uint8Array) {
+  const layouts = await extractLayouts(pdf, 0, PDFJS);
+  return { layouts, pages: layouts.map((l) => l.items.map((i) => i.str).join(' ')) };
+}
+
+describe('file mẫu 34 đơn / 65 trang', () => {
+  let analysis: Analysis;
+  let plain: BuildResult;
+
+  beforeAll(async () => {
+    analysis = await analyzeFiles([{ name: 'sample.pdf', bytes: new Uint8Array(fs.readFileSync(SAMPLE)) }], PDFJS);
+    plain = await buildOutput(analysis, { ...DEFAULT_BUILD_OPTIONS, summaryPage: false, separatorPages: false }, fonts);
+  });
+
+  it('đọc đúng 34 đơn, 65 trang, 30 dòng quà', () => {
+    expect(analysis.orders).toHaveLength(34);
+    expect(analysis.totalPages).toBe(65);
+    expect(analysis.orders.flatMap((o) => o.rows).filter((r) => r.isGift)).toHaveLength(30);
+  });
+
+  it('thống kê tóm tắt', () => {
+    expect(plain.stats).toMatchObject({ orders: 34, giftRowsRemoved: 30, pagesIn: 65, pagesOut: 34 });
+  });
+
+  it('không còn chữ "QUÀ TẶNG KHÔNG BÁN" trong PDF kết quả', async () => {
+    const { pages } = await textOf(plain.pdf);
+    for (const t of pages) expect(t.normalize('NFC')).not.toMatch(/QUÀ TẶNG KHÔNG BÁN/i);
+  });
+
+  it('không còn trang tràn rỗng: mỗi trang đúng 1 nhãn có barcode + Order ID', async () => {
+    const { layouts } = await textOf(plain.pdf);
+    const orders = parseOrders(layouts);
+    expect(orders).toHaveLength(34);
+    for (const o of orders) expect(o.pages).toHaveLength(1);
+  });
+
+  it('Qty Total được sửa khớp số lượng thật', async () => {
+    const { layouts } = await textOf(plain.pdf);
+    const orders = parseOrders(layouts);
+    for (const o of orders) {
+      expect(o.rows.some((r) => r.isGift)).toBe(false);
+      expect(o.printedQtyTotal).toBe(productQty(o));
+    }
+  });
+
+  it('thứ tự sắp xếp đúng quy tắc', async () => {
+    const { layouts } = await textOf(plain.pdf);
+    const ids = parseOrders(layouts).map((o) => o.orderId);
+    expect(ids).toEqual(plain.placed.map((p) => p.order.orderId));
+    // trong mỗi nhóm SL tăng dần, nhóm cùng tên SP liền nhau
+    const seenNames: string[] = [];
+    for (const g of plain.groups) {
+      const qtys = g.orders.map((p) => p.qty);
+      expect(qtys).toEqual([...qtys].sort((a, b) => a - b));
+      if (!g.isMixed) {
+        if (seenNames.length && seenNames.at(-1) !== g.name) expect(seenNames).not.toContain(g.name);
+        seenNames.push(g.name);
+      }
+    }
+    expect(plain.groups.at(-1)!.isMixed).toBe(true);
+  });
+
+  it('giữ nguyên khổ trang của file gốc', async () => {
+    const { layouts } = await textOf(plain.pdf);
+    for (const l of layouts) expect([l.width, l.height]).toEqual([298, 420]);
+  });
+
+  it('dải nhóm và dấu xN có mặt; trùng khách được đánh dấu', async () => {
+    const { pages } = await textOf(plain.pdf);
+    const all = pages.join('\n');
+    expect(all).toMatch(/1\/\d+/);
+    const x2 = plain.placed.filter((p) => p.qty === 2).length;
+    expect(pages.filter((t) => /\bx2\b/.test(t))).toHaveLength(x2);
+    expect(pages.filter((t) => t.includes('CÙNG KHÁCH'))).toHaveLength(2);
+  });
+
+  it('trang tổng kết + trang ngăn cách khi bật', async () => {
+    const full = await buildOutput(analysis, { ...DEFAULT_BUILD_OPTIONS, summaryPage: true, separatorPages: true }, fonts);
+    const { pages } = await textOf(full.pdf);
+    expect(pages[0]).toContain('DANH SÁCH NHẶT HÀNG');
+    expect(pages.length).toBe(34 + full.groups.length + full.stats.summaryPages);
+    expect(full.stats.pagesOut).toBe(pages.length);
+  });
+
+  it('bỏ chọn đơn thì đơn đó không có trong kết quả', async () => {
+    const skip = analysis.orders[3].orderId;
+    const r = await buildOutput(analysis, { ...DEFAULT_BUILD_OPTIONS, summaryPage: false, excluded: new Set([skip]) }, fonts);
+    expect(r.stats.orders).toBe(33);
+    const { pages } = await textOf(r.pdf);
+    expect(pages.join(' ')).not.toContain(skip);
+  });
+
+  it('barcode + phần vận chuyển không bị đè (so ảnh từng điểm)', async () => {
+    const src = new Uint8Array(fs.readFileSync(SAMPLE));
+    const first = plain.placed[0].order;
+    const srcIdx = first.pages[0].pageIndex;
+    const cut = first.pages[0].topBand!.bottom;
+    const a = await renderPageRgba(src, srcIdx, 2);
+    const b = await renderPageRgba(plain.pdf, 0, 2);
+    expect([b.width, b.height]).toEqual([a.width, a.height]);
+    // so vùng phía trên "In transit by" (dải nhóm được vẽ ở ngang dòng đó)
+    const transitTop = first.pages[0].inTransit!.y + 20;
+    const rows = Math.floor((420 - transitTop) * 2);
+    const barcodeRows: [number, number] = [Math.floor((420 - 395) * 2), Math.ceil((420 - 360) * 2)];
+    let diff = 0;
+    let barcodeDiff = 0;
+    for (let i = 0; i < rows * a.width * 4; i++) {
+      if (Math.abs(a.data[i] - b.data[i]) <= 8) continue;
+      diff++;
+      const row = Math.floor(i / 4 / a.width);
+      if (row >= barcodeRows[0] && row <= barcodeRows[1]) barcodeDiff++;
+    }
+    expect(barcodeDiff).toBe(0); // barcode khớp tuyệt đối
+    expect(diff).toBeLessThan(a.width * rows * 0.0001); // chữ: chỉ chênh khử răng cưa
+    expect(cut).toBeGreaterThan(100);
+  });
+
+  it('dữ liệu CSV đối soát', () => {
+    expect(plain.csv.split('\n')[0]).toContain('Order ID');
+    expect(plain.csv.trim().split('\n')).toHaveLength(35);
+  });
+});

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseOrders, isGiftName } from './parser';
-import { CAGE, GIFT_CARD, GIFT_OIL, fakeFile } from './testkit';
-import { productQty } from './types';
+import { parseOrders, isGiftName } from './parser.ts';
+import { CAGE, GIFT_CARD, GIFT_OIL, fakeFile } from './testkit.ts';
+import { productQty } from './types.ts';
 
 describe('isGiftName', () => {
   it('nhận diện theo TIỀN TỐ, không theo tên quà', () => {

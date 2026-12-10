@@ -4,9 +4,9 @@
  * lẫn Node (bản legacy) trong test.
  */
 import { PDFDocument } from 'pdf-lib';
-import { interpret } from './contentStream';
-import { getPageContent } from './pdfStreams';
-import type { HLine, PageLayout, TextItem } from './types';
+import { IDENTITY, interpret, type FormResolver } from './contentStream.ts';
+import { formResolver, getPageContent } from './pdfStreams.ts';
+import type { HLine, PageLayout, TextItem } from './types.ts';
 
 export interface PdfjsLike {
   getDocument(src: { data: Uint8Array; verbosity?: number; isEvalSupported?: boolean }): {
@@ -24,8 +24,8 @@ export interface PdfjsLike {
 
 interface RawItem { str?: string; transform?: number[]; width?: number }
 
-export function thinHorizontalLines(content: Uint8Array): HLine[] {
-  return interpret(content).paths
+export function thinHorizontalLines(content: Uint8Array, resolve?: FormResolver): HLine[] {
+  return interpret(content, IDENTITY, resolve).paths
     .filter((p) => p.op !== 'Do' && p.op !== 'BI' && p.y1 - p.y0 < 1.5 && p.x1 - p.x0 > 3)
     .map((p) => ({ x0: p.x0, x1: p.x1, y0: p.y0, y1: p.y1 }));
 }
@@ -62,7 +62,9 @@ export async function extractLayouts(bytes: Uint8Array, fileIndex: number, pdfjs
         width: vx1 - vx0,
         height: vy1 - vy0,
         items,
-        hLines: libPage ? thinHorizontalLines(getPageContent(doc, libPage)) : [],
+        hLines: libPage
+          ? thinHorizontalLines(getPageContent(doc, libPage), formResolver(doc, libPage.node.Resources()))
+          : [],
       });
       page.cleanup?.();
     }

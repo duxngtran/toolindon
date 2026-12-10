@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { analyzeFiles, buildOutput, DEFAULT_BUILD_OPTIONS } from '../src/core/pipeline.ts';
+import { renderPageRgba } from '../src/core/testRender.ts';
+const [out, ...files] = process.argv.slice(2);
+const fonts = { regular: new Uint8Array(fs.readFileSync('src/assets/BeVietnamPro_400Regular.ttf')), bold: new Uint8Array(fs.readFileSync('src/assets/BeVietnamPro_700Bold.ttf')) };
+const an = await analyzeFiles(files.map((f) => ({ name: f, bytes: new Uint8Array(fs.readFileSync(f)) })), pdfjs as any);
+const r = await buildOutput(an, { ...DEFAULT_BUILD_OPTIONS, separatorPages: true }, fonts);
+fs.writeFileSync(out + '.pdf', r.pdf);
+console.log(r.stats, r.groups.map((g) => g.variant + ':' + g.orders.length).join(', '));
+for (const i of [0, 1]) fs.writeFileSync(`${out}-p${i}.png`, (await renderPageRgba(r.pdf, i, 2)).png());
