@@ -354,9 +354,10 @@ export class Composer {
   addSummary(placed: PlacedOrder[], statsLine: string, w: number, h: number) {
     const list = pickingList(placed);
     const m = 12;
-    const cols = { name: m, variant: m + 128, orders: w - m - 52, qty: w - m - 22 };
-    const nameW = cols.variant - cols.name - 6;
-    const varW = cols.orders - cols.variant - 6;
+    const cols = { orders: w - m - 52, qty: w - m - 22 };
+    const nameW = cols.orders - m - 10;
+    const varX = m + 12;
+    const varW = cols.orders - varX - 6;
     const size = 7;
     const lh = 8.6;
     const pages: PDFPage[] = [];
@@ -379,33 +380,55 @@ export class Composer {
         y -= 22;
       }
       page.drawRectangle({ x: m, y: y - 3, width: w - m * 2, height: 12, color: BLACK });
-      page.drawText('Sản phẩm', { x: cols.name + 2, y, size, font: this.bold, color: WHITE });
-      page.drawText('Phân loại', { x: cols.variant, y, size, font: this.bold, color: WHITE });
+      page.drawText('Sản phẩm / Phân loại', { x: m + 2, y, size, font: this.bold, color: WHITE });
       page.drawText('Đơn', { x: cols.orders, y, size, font: this.bold, color: WHITE });
       page.drawText('SL', { x: cols.qty + 4, y, size, font: this.bold, color: WHITE });
       y -= 13;
     };
+    const qtyRight = (t: string, yy: number, sz: number) =>
+      page.drawText(t, { x: w - m - 4 - this.bold.widthOfTextAtSize(t, sz), y: yy, size: sz, font: this.bold, color: BLACK });
+
+    // gom theo tên SP: tên in 1 lần làm tiêu đề, các phân loại bên dưới
+    const byName: { name: string; lines: typeof list }[] = [];
+    for (const line of list) {
+      const last = byName.at(-1);
+      if (last && aliasKey(last.name) === aliasKey(line.name)) last.lines.push(line);
+      else byName.push({ name: line.name, lines: [line] });
+    }
+
     start(true);
     let totalQty = 0;
-    for (const line of list) {
-      const alias = this.opts.aliases[aliasKey(line.name)];
-      const nameLines = alias
-        ? [...wrap(this.bold, alias.toLocaleUpperCase('vi'), size, nameW), ...wrap(this.font, line.name, 5.5, nameW).slice(0, 2)]
-        : wrap(this.font, line.name, size, nameW);
-      const varLines = wrap(this.bold, line.variant || '—', size, varW);
-      const rowH = Math.max(nameLines.length, varLines.length) * lh + 3;
-      if (y - rowH < m + 40) start(false);
-      nameLines.forEach((t, i) => page.drawText(t, {
-        x: cols.name + 2, y: y - i * lh, size: alias && i === 0 ? size : alias ? 5.5 : size,
-        font: alias && i === 0 ? this.bold : this.font, color: BLACK,
+    for (const prod of byName) {
+      const alias = this.opts.aliases[aliasKey(prod.name)];
+      const title = alias
+        ? [...wrap(this.bold, alias.toLocaleUpperCase('vi'), size, nameW), ...wrap(this.font, prod.name, 5.5, nameW).slice(0, 2)]
+        : wrap(this.bold, prod.name, size, nameW);
+      const titleH = title.length * lh + 4;
+      const firstVarH = wrap(this.bold, prod.lines[0].variant || '—', size, varW).length * lh + 3;
+      if (y - titleH - firstVarH < m + 20) start(false);
+      const sub = prod.lines.reduce((s, l) => s + l.qty, 0);
+      page.drawRectangle({ x: m, y: y - titleH + lh - 1.5, width: w - m * 2, height: titleH, color: rgb(0.92, 0.91, 0.88) });
+      title.forEach((t, i) => page.drawText(t, {
+        x: m + 2, y: y - i * lh, size: alias && i > 0 ? 5.5 : size,
+        font: alias && i > 0 ? this.font : this.bold, color: BLACK,
       }));
-      varLines.forEach((t, i) => page.drawText(t, { x: cols.variant, y: y - i * lh, size, font: this.bold, color: BLACK }));
-      page.drawText(String(line.orders), { x: cols.orders + 2, y, size, font: this.font, color: BLACK });
-      const q = String(line.qty);
-      page.drawText(q, { x: w - m - 4 - this.bold.widthOfTextAtSize(q, 10), y: y - 1, size: 10, font: this.bold, color: BLACK });
-      y -= rowH;
-      page.drawRectangle({ x: m, y: y + lh - 3.5, width: w - m * 2, height: 0.4, color: rgb(0.6, 0.6, 0.6) });
-      totalQty += line.qty;
+      if (prod.lines.length > 1) {
+        const t = `= ${sub}`;
+        page.drawText(t, { x: w - m - 4 - this.font.widthOfTextAtSize(t, 7), y, size: 7, font: this.font, color: rgb(0.3, 0.3, 0.3) });
+      }
+      y -= titleH;
+      for (const line of prod.lines) {
+        const varLines = wrap(this.bold, line.variant || '—', size, varW);
+        const rowH = varLines.length * lh + 3;
+        if (y - rowH < m + 20) start(false);
+        varLines.forEach((t, i) => page.drawText(t, { x: varX, y: y - i * lh, size, font: this.bold, color: BLACK }));
+        page.drawText(String(line.orders), { x: cols.orders + 2, y, size, font: this.font, color: BLACK });
+        qtyRight(String(line.qty), y - 1, 10);
+        y -= rowH;
+        page.drawRectangle({ x: varX, y: y + lh - 3.5, width: w - m - varX, height: 0.4, color: rgb(0.7, 0.7, 0.7) });
+        totalQty += line.qty;
+      }
+      y -= 3;
     }
     y -= 4;
     page.drawText(`Tổng: ${totalQty} sản phẩm`, { x: w - m - this.bold.widthOfTextAtSize(`Tổng: ${totalQty} sản phẩm`, 9), y, size: 9, font: this.bold, color: BLACK });
