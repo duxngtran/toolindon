@@ -1,5 +1,5 @@
 /** Lưu tùy chọn + tên ngắn trên máy (localStorage) — không gửi đi đâu. */
-import { DEFAULT_GIFT_KEYWORDS } from '../core/gifts.ts';
+import { DEFAULT_GIFT_KEYWORDS, editableGiftKeywords } from '../core/gifts.ts';
 import type { PaperSize } from '../core/pipeline.ts';
 
 export interface UiOptions {
@@ -54,14 +54,14 @@ export function loadExtraExclusions(): string[] {
 }
 export const saveExtraExclusions = (list: string[]) => localStorage.setItem(KEY_EXTRA, JSON.stringify(list));
 
-/** Từ khóa quà tặng (người dùng sửa được); chưa lưu → bộ mặc định */
+/** Từ khóa quà tặng người dùng sửa được (không gồm [QUÀ TẶNG KHÔNG BÁN] — khoá cứng); chưa lưu → bộ mặc định */
 export function loadGiftKeywords(): string[] {
   try {
     const raw = localStorage.getItem(KEY_GIFT);
     const v = raw ? JSON.parse(raw) : null;
-    return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : [...DEFAULT_GIFT_KEYWORDS];
+    return editableGiftKeywords(Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : DEFAULT_GIFT_KEYWORDS);
   } catch {
-    return [...DEFAULT_GIFT_KEYWORDS];
+    return editableGiftKeywords(DEFAULT_GIFT_KEYWORDS);
   }
 }
 export const saveGiftKeywords = (list: string[]) => localStorage.setItem(KEY_GIFT, JSON.stringify(list));

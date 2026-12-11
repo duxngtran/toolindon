@@ -15,7 +15,7 @@ import {
   saveGiftKeywords, saveOptions, type UiOptions,
 } from './ui/storage.ts';
 import { applyExclusions, countExclusionMatches, matchesExtra } from './core/exclusions.ts';
-import { DEFAULT_GIFT_KEYWORDS } from './core/gifts.ts';
+import { DEFAULT_GIFT_KEYWORDS, LOCKED_GIFT_KEYWORD, editableGiftKeywords } from './core/gifts.ts';
 import { PLATFORM_LABEL } from './core/platforms.ts';
 
 /** Đã chốt (11/12/2026): đơn nhiều SP khác nhau gom vào nhóm "Đơn hỗn hợp" ở cuối. */
@@ -265,9 +265,9 @@ function matchedNames(text: string): string[] {
 const giftInput = $<HTMLInputElement>('gift-input');
 
 function renderGiftKeywords() {
-  $('gift-list').innerHTML = state.giftKeywords.length
-    ? state.giftKeywords.map((k, i) => `<span class="gift-chip">${esc(k)}<button type="button" data-remove-gift="${i}" aria-label="Bỏ từ khóa ${esc(k)}">✕</button></span>`).join('')
-    : '<span class="muted">Chưa có từ khóa nào — không dòng nào bị coi là quà.</span>';
+  const locked = `<span class="gift-chip locked" title="Luôn xoá — không tắt được">🔒 ${esc(LOCKED_GIFT_KEYWORD)}</span>`;
+  $('gift-list').innerHTML = locked + state.giftKeywords
+    .map((k, i) => `<span class="gift-chip">${esc(k)}<button type="button" data-remove-gift="${i}" aria-label="Bỏ từ khóa ${esc(k)}">✕</button></span>`).join('');
   $('gift-list').querySelectorAll<HTMLButtonElement>('button[data-remove-gift]').forEach((b) => {
     b.addEventListener('click', () => {
       state.giftKeywords.splice(+b.dataset.removeGift!, 1);
@@ -281,7 +281,7 @@ function renderGiftKeywords() {
 function addGiftKeyword() {
   const t = giftInput.value.trim();
   if (!t) { giftInput.focus(); return; }
-  if (!state.giftKeywords.some((k) => k.toLocaleLowerCase('vi') === t.toLocaleLowerCase('vi'))) {
+  if (editableGiftKeywords([t]).length && !state.giftKeywords.some((k) => k.toLocaleLowerCase('vi') === t.toLocaleLowerCase('vi'))) {
     state.giftKeywords.push(t);
     saveGiftKeywords(state.giftKeywords);
   }
@@ -293,7 +293,7 @@ function addGiftKeyword() {
 giftInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addGiftKeyword(); } });
 $('gift-add').addEventListener('click', addGiftKeyword);
 $('gift-reset').addEventListener('click', () => {
-  state.giftKeywords = [...DEFAULT_GIFT_KEYWORDS];
+  state.giftKeywords = editableGiftKeywords(DEFAULT_GIFT_KEYWORDS);
   saveGiftKeywords(state.giftKeywords);
   renderExclusions();
   scheduleRebuild();

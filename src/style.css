@@ -293,6 +293,7 @@ main { flex: 1; display: flex; min-height: 0; }
   width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
 }
 .gift-chip button:hover { background: #cfe3d7; }
+.gift-chip.locked { padding: 6px 12px; background: #e6e9ee; color: #333; cursor: default; }
 .opt-select { flex-wrap: wrap; }
 .opt-select select {
   width: 100%; min-height: 44px; font: inherit; font-size: 15px; padding: 6px 10px;

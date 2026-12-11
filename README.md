@@ -7,7 +7,8 @@ nhận ra, nút ✕). Bấm **BẮT ĐẦU** thì công cụ gộp mọi file r�
 - Xoá dòng quà tặng ở mọi sàn (xoá thật, không che trắng) và sửa lại tổng SL
   (`Qty Total` của TikTok, `Tổng SL sản phẩm` của Shopee). Từ khóa quà mặc định:
   `[QUÀ TẶNG KHÔNG BÁN]` (khớp ở **đầu** tên), `tặng kèm`, `quà tặng` (khớp ở **cuối** tên) —
-  nên `[ MUA 1 TẶNG 1 ] Nước giặt…` vẫn là SP thật. Sửa được từ khóa trong mục *Loại trừ sản phẩm*;
+  nên `[ MUA 1 TẶNG 1 ] Nước giặt…` vẫn là SP thật. `[QUÀ TẶNG KHÔNG BÁN]` được **khoá cứng** — luôn xoá,
+  không tắt/bỏ được. Các từ khóa còn lại sửa được trong mục *Loại trừ sản phẩm*;
   có thể loại trừ thêm SP khác theo một phần tên (hỏi xác nhận trước, lưu trên máy).
 - TikTok: gộp trang tràn → mỗi đơn đúng 1 trang. Shopee/Viettel: giữ nguyên cả nhãn,
   chỉ xoá dòng quà tại chỗ; Viettel được cắt đúng vùng nhãn trên trang A4 và **in đè số thứ tự mới**.

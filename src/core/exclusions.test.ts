@@ -26,14 +26,24 @@ describe('applyExclusions', () => {
     expect(productQty(out[0])).toBe(2);
   });
 
-  it('tắt loại bỏ quà: giữ dòng quà, Qty Total = tổng gốc', () => {
+  it('tắt loại bỏ quà: VẪN bỏ [QUÀ TẶNG KHÔNG BÁN] (khoá cứng)', () => {
     const out = applyExclusions(orders, { removeGifts: false, extraExclusions: [] });
-    expect(out.flatMap((o) => o.rows).every((r) => !r.isGift)).toBe(true);
-    expect(productQty(out[0])).toBe(3);
+    expect(out.map((o) => o.rows.map((r) => r.isGift))).toEqual([[true, false], [false, true]]);
+    expect(productQty(out[0])).toBe(2);
+  });
+
+  it('tắt loại bỏ quà: giữ dòng quà theo từ khóa thường (vd "quà tặng" ở cuối tên)', () => {
+    const soft = orders.map((o) => ({ ...o, rows: o.rows.map((r) => (r.isGift ? { ...r, name: 'Túi vải quà tặng' } : r)) }));
+    const off = applyExclusions(soft, { removeGifts: false, extraExclusions: [] });
+    expect(off.flatMap((o) => o.rows).every((r) => !r.isGift)).toBe(true);
+    expect(productQty(off[0])).toBe(3);
+    const on = applyExclusions(soft, { removeGifts: true, extraExclusions: [] });
+    expect(on.map((o) => o.rows.map((r) => r.isGift))).toEqual([[true, false], [false, true]]);
   });
 
   it('loại trừ thêm theo đoạn chữ người dùng nhập', () => {
-    const out = applyExclusions(orders, { removeGifts: false, extraExclusions: ['Thẻ Bảo Hành'] });
+    const named = orders.map((o, i) => ({ ...o, rows: o.rows.map((r) => (r.isGift ? { ...r, name: i ? 'Móc khóa' : 'Thẻ Bảo Hành' } : r)) }));
+    const out = applyExclusions(named, { removeGifts: false, extraExclusions: ['Thẻ Bảo Hành'] });
     expect(out[0].rows.map((r) => r.isGift)).toEqual([true, false]);
     expect(out[1].rows.map((r) => r.isGift)).toEqual([false, false]);
   });
@@ -50,9 +60,12 @@ describe('applyExclusions', () => {
 });
 
 describe('applyExclusions — từ khóa quà tùy chỉnh', () => {
-  it('giftKeywords thay cho bộ mặc định; dòng khớp được đánh dấu giftLike', () => {
-    const out = applyExclusions(orders, { removeGifts: true, extraExclusions: [], giftKeywords: ['Dầu Ủ Lồng 1 Lọ'] });
-    expect(out.map((o) => o.rows.map((r) => r.isGift))).toEqual([[false, false], [false, false]]);
+  it('giftKeywords thay cho bộ mặc định nhưng [QUÀ TẶNG KHÔNG BÁN] luôn bị bỏ; dòng khớp được đánh dấu giftLike', () => {
+    const out = applyExclusions(orders, { removeGifts: true, extraExclusions: [], giftKeywords: [] });
+    expect(out.map((o) => o.rows.map((r) => r.isGift))).toEqual([[true, false], [false, true]]);
+    expect(out[0].rows.map((r) => r.giftLike)).toEqual([true, false]);
+    const custom = applyExclusions(orders, { removeGifts: true, extraExclusions: [], giftKeywords: ['Vuông'] });
+    expect(custom.map((o) => o.rows.map((r) => r.isGift))).toEqual([[true, false], [false, true]]); // "Vuông" không ở cuối tên
     const out2 = applyExclusions(orders, { removeGifts: false, extraExclusions: [] });
     expect(out2[0].rows.map((r) => r.giftLike)).toEqual([true, false]);
   });

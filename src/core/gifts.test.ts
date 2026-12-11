@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_GIFT_KEYWORDS, isGiftName } from './gifts.ts';
+import { DEFAULT_GIFT_KEYWORDS, LOCKED_GIFT_KEYWORD, editableGiftKeywords, isGiftName } from './gifts.ts';
 
 describe('isGiftName — từ khóa quà tặng (mọi sàn)', () => {
   it('mặc định có 3 từ khóa', () => {
     expect(DEFAULT_GIFT_KEYWORDS).toEqual(['[QUÀ TẶNG KHÔNG BÁN]', 'tặng kèm', 'quà tặng']);
+  });
+
+  it('[QUÀ TẶNG KHÔNG BÁN] là từ khóa khoá cứng, không nằm trong danh sách người dùng sửa', () => {
+    expect(LOCKED_GIFT_KEYWORD).toBe('[QUÀ TẶNG KHÔNG BÁN]');
+    expect(editableGiftKeywords(DEFAULT_GIFT_KEYWORDS)).toEqual(['tặng kèm', 'quà tặng']);
+    expect(editableGiftKeywords(['[ quà tặng không bán ]', 'hàng tặng'])).toEqual(['hàng tặng']);
   });
 
   it('từ khóa trong ngoặc: chỉ khớp ở ĐẦU tên (bỏ qua dấu cách trong ngoặc, hoa thường, NFD)', () => {

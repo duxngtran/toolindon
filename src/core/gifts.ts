@@ -8,11 +8,23 @@
  */
 export const DEFAULT_GIFT_KEYWORDS: readonly string[] = ['[QUÀ TẶNG KHÔNG BÁN]', 'tặng kèm', 'quà tặng'];
 
+/** Từ khóa khoá cứng: dòng có tiền tố này LUÔN bị xoá, người dùng không tắt / bỏ được. */
+export const LOCKED_GIFT_KEYWORD = '[QUÀ TẶNG KHÔNG BÁN]';
+
 export const normalizeName = (s: string) =>
   s.normalize('NFC').toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim();
 
 const normBrackets = (s: string) => normalizeName(s).replace(/\[\s+/g, '[').replace(/\s+\]/g, ']');
 const stripTrailingPunct = (s: string) => s.replace(/[\s\p{P}]+$/u, '');
+
+/** Danh sách từ khóa người dùng sửa được = bỏ từ khóa khoá cứng ra. */
+export function editableGiftKeywords(list: readonly string[]): string[] {
+  const locked = normBrackets(LOCKED_GIFT_KEYWORD);
+  return list.filter((k) => normBrackets(k) !== locked);
+}
+
+/** Dòng có tiền tố khoá cứng [QUÀ TẶNG KHÔNG BÁN] */
+export const isLockedGiftName = (name: string) => isGiftName(name, [LOCKED_GIFT_KEYWORD]);
 
 export function isGiftName(name: string, keywords: readonly string[] = DEFAULT_GIFT_KEYWORDS): boolean {
   const n = normBrackets(name);
