@@ -4,6 +4,8 @@ Kéo thả file PDF nhãn (Shipping label + Packing slip) tải từ TikTok Sell
 công cụ sẽ:
 
 - Xoá các dòng `[QUÀ TẶNG KHÔNG BÁN] …` (xoá thật, không che trắng) và sửa lại `Qty Total`.
+  Mục *Loại trừ sản phẩm*: ô này tích sẵn cho người dùng mới; có thể loại trừ thêm SP khác
+  theo một phần tên (hỏi xác nhận trước, xem trước số dòng sẽ bỏ, lưu trên máy).
 - Gộp trang tràn → mỗi đơn đúng 1 trang nhãn.
 - Sắp xếp: nhóm theo **tên SP** (mọi phân loại của cùng SP chung 1 nhóm); trong nhóm các đơn
   cùng phân loại đứng liền nhau, SL tăng dần. Đơn mua nhiều phân loại của cùng 1 SP vẫn thuộc nhóm đó.

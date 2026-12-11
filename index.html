@@ -76,6 +76,25 @@
             <div id="aliases" class="aliases"></div>
           </details>
 
+          <details class="block" id="exclude-block" open>
+            <summary>Loại trừ sản phẩm</summary>
+            <label class="opt">
+              <input type="checkbox" id="opt-remove-gifts" />
+              <span>Loại bỏ [QUÀ TẶNG KHÔNG BÁN]<small>Bỏ mọi dòng có tên bắt đầu bằng tiền tố này và sửa lại Qty Total</small></span>
+            </label>
+            <div id="extra-list" class="extra-list"></div>
+            <div id="extra-form" class="extra-form" hidden>
+              <label for="extra-input">Tên sản phẩm cần loại trừ (chỉ cần một phần tên)</label>
+              <div class="extra-row">
+                <input id="extra-input" type="text" placeholder="Ví dụ: Dầu Ủ Lồng" maxlength="80" autocomplete="off" />
+                <button id="extra-add" class="btn btn-sm btn-danger" type="button">Loại trừ</button>
+                <button id="extra-cancel" class="btn btn-sm" type="button">Hủy</button>
+              </div>
+              <p id="extra-preview" class="extra-preview" aria-live="polite"></p>
+            </div>
+            <button id="btn-extra" class="btn btn-wide" type="button">+ Loại trừ thêm sản phẩm khác</button>
+          </details>
+
           <details class="block" open>
             <summary>Danh sách đơn <span id="order-count" class="pill"></span></summary>
             <p class="muted">Bỏ tích để không in đơn đó. Bấm <b>Trước/Sau</b> để so nhãn gốc và nhãn đã sửa.</p>
@@ -100,6 +119,18 @@
         <figure><figcaption>Trước (file gốc)</figcaption><div id="compare-before" class="pages"></div></figure>
         <figure><figcaption>Sau (sẽ in)</figcaption><div id="compare-after" class="pages"></div></figure>
       </div>
+    </dialog>
+
+    <dialog id="confirm-extra" class="confirm">
+      <form method="dialog">
+        <h2>Loại trừ thêm sản phẩm?</h2>
+        <p>Bạn có chắc chắn muốn loại bỏ thêm sản phẩm khác khỏi nhãn không?</p>
+        <p class="muted">Dòng sản phẩm bị loại sẽ <b>không được in</b> và không tính vào Qty Total. Nhập nhầm có thể khiến gói thiếu hàng.</p>
+        <div class="confirm-actions">
+          <button class="btn" value="no" autofocus>Không</button>
+          <button class="btn btn-danger" value="yes">Có, tôi muốn loại bỏ</button>
+        </div>
+      </form>
     </dialog>
 
     <iframe id="print-frame" class="print-frame" title="In" aria-hidden="true" tabindex="-1"></iframe>
