@@ -141,6 +141,26 @@ describe('file mẫu 34 đơn / 65 trang', () => {
     expect(cut).toBeGreaterThan(100);
   });
 
+  it('bỏ tích "Loại bỏ [QUÀ TẶNG KHÔNG BÁN]": giữ dòng quà, Qty Total như gốc, nhóm không đổi', async () => {
+    const r = await buildOutput(analysis, { ...DEFAULT_BUILD_OPTIONS, summaryPage: false, removeGifts: false }, fonts);
+    expect(r.stats.giftRowsRemoved).toBe(0);
+    const { layouts, pages } = await textOf(r.pdf);
+    expect(pages.join(' ').normalize('NFC')).toMatch(/QUÀ TẶNG KHÔNG BÁN/);
+    const out = parseOrders(layouts);
+    for (const o of out) expect(o.printedQtyTotal).toBe(o.rows.reduce((s, x) => s + x.qty, 0));
+    // quà không làm đơn thành "hỗn hợp"
+    expect(r.groups.map((g) => g.key)).toEqual(plain.groups.map((g) => g.key));
+  });
+
+  it('loại trừ thêm sản phẩm theo đoạn chữ', async () => {
+    const r = await buildOutput(analysis, { ...DEFAULT_BUILD_OPTIONS, summaryPage: false, extraExclusions: ['Combo Ráp Sẵn'] }, fonts);
+    expect(r.stats.giftRowsRemoved).toBe(30);
+    expect(r.stats.extraRowsRemoved).toBeGreaterThan(0);
+    const { layouts, pages } = await textOf(r.pdf);
+    expect(pages.join(' ')).not.toContain('Combo Ráp Sẵn');
+    for (const o of parseOrders(layouts)) expect(o.printedQtyTotal).toBe(productQty(o));
+  });
+
   it('dữ liệu CSV đối soát', () => {
     expect(plain.csv.split('\n')[0]).toContain('Order ID');
     expect(plain.csv.trim().split('\n')).toHaveLength(35);

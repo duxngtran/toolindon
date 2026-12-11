@@ -82,3 +82,39 @@ test('đơn nhiều SP khác nhau luôn gom vào nhóm "Đơn hỗn hợp" ở c
   await expect(page.locator('#orders .group-title').last()).toContainText('Đơn hỗn hợp');
   await expect(page.locator('#options input[type=radio]')).toHaveCount(0);
 });
+
+test('loại trừ sản phẩm: mặc định bỏ quà, hỏi xác nhận trước khi loại trừ thêm', async ({ page }) => {
+  await dropFile(page, SAMPLE);
+  await expect(page.locator('#stats')).toContainText('34 đơn · bỏ 30 dòng quà', { timeout: 60_000 });
+
+  // người dùng mới: ô loại bỏ quà được tích sẵn
+  const giftBox = page.getByLabel('Loại bỏ [QUÀ TẶNG KHÔNG BÁN]');
+  await expect(giftBox).toBeChecked();
+
+  // bấm "Loại trừ thêm" → hỏi xác nhận; chọn Không thì KHÔNG hiện ô nhập
+  await page.getByRole('button', { name: '+ Loại trừ thêm sản phẩm khác' }).click();
+  await expect(page.locator('#confirm-extra')).toBeVisible();
+  await page.getByRole('button', { name: 'Không' }).click();
+  await expect(page.locator('#extra-form')).toBeHidden();
+
+  // chọn Có → hiện ô nhập, xem trước số dòng sẽ bỏ, rồi loại trừ
+  await page.getByRole('button', { name: '+ Loại trừ thêm sản phẩm khác' }).click();
+  await page.getByRole('button', { name: 'Có, tôi muốn loại bỏ' }).click();
+  await expect(page.locator('#extra-input')).toBeVisible();
+  await page.locator('#extra-input').fill('combo ráp sẵn');
+  await expect(page.locator('#extra-preview')).toContainText('Sẽ bỏ');
+  await page.getByRole('button', { name: 'Loại trừ', exact: true }).click();
+  await expect(page.locator('#stats')).toContainText('dòng loại trừ', { timeout: 30_000 });
+  await expect(page.locator('#extra-list')).toContainText('combo ráp sẵn');
+
+  // lưu lại cho lần sau; bỏ luật thì quay về như cũ
+  await page.reload();
+  await dropFile(page, SAMPLE);
+  await expect(page.locator('#stats')).toContainText('dòng loại trừ', { timeout: 60_000 });
+  await page.locator('#extra-list').getByRole('button', { name: /Bỏ luật/ }).click();
+  await expect(page.locator('#stats')).toContainText('34 đơn · bỏ 30 dòng quà · 65', { timeout: 30_000 });
+
+  // bỏ tích → giữ dòng quà trên nhãn
+  await giftBox.uncheck();
+  await expect(page.locator('#stats')).toContainText('bỏ 0 dòng quà', { timeout: 30_000 });
+});

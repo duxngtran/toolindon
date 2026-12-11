@@ -8,6 +8,7 @@
  *    'primary' → xếp theo SP chính (SL lớn nhất) và ghi "+ SP khác".
  *  - Đánh dấu đơn trùng khách/địa chỉ.
  */
+import { isGiftName } from './parser.ts';
 import { productRows, type Order, type OrderRow } from './types.ts';
 
 export type MixedMode = 'separate' | 'primary';
@@ -55,10 +56,14 @@ export function customerKey(o: Order): string {
   return [o.recipientName, o.address, o.phone].map(norm).join('|');
 }
 
-/** Gộp các dòng cùng SP+phân loại (hiếm, nhưng có thể có) */
+/**
+ * Các SP thật của đơn (gộp dòng cùng SP+phân loại). Dòng quà [QUÀ TẶNG KHÔNG BÁN]
+ * luôn bị bỏ qua khi nhóm/nhặt hàng — kể cả khi người dùng chọn giữ quà trên nhãn.
+ */
 export function distinctProducts(o: Order): { name: string; variant: string; qty: number }[] {
   const map = new Map<string, { name: string; variant: string; qty: number }>();
   for (const r of productRows(o) as OrderRow[]) {
+    if (isGiftName(r.name)) continue;
     const k = productKey(r.name, r.variant);
     const e = map.get(k);
     if (e) e.qty += r.qty;

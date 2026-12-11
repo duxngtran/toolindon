@@ -7,7 +7,8 @@ import { analyzeFiles, buildOutput, statsLine, type Analysis, type BuildResult, 
 import { giftRows, productRows, type Order } from './core/types.ts';
 import { browserPdfjs, renderPagesInto } from './ui/pdfjs.ts';
 import { printPdf } from './ui/print.ts';
-import { loadAliases, loadOptions, saveAliases, saveOptions, type UiOptions } from './ui/storage.ts';
+import { loadAliases, loadExtraExclusions, loadOptions, saveAliases, saveExtraExclusions, saveOptions, type UiOptions } from './ui/storage.ts';
+import { applyExclusions, countExclusionMatches, matchesExtra } from './core/exclusions.ts';
 
 /** Đã chốt (11/12/2026): đơn nhiều SP khác nhau gom vào nhóm "Đơn hỗn hợp" ở cuối. */
 const MIXED_MODE = 'separate' as const;
@@ -29,6 +30,7 @@ const state = {
   excluded: new Set<string>(),
   opts: loadOptions() as UiOptions,
   aliases: loadAliases(),
+  extraExclusions: loadExtraExclusions(),
   building: false,
   pending: false,
 };
@@ -109,7 +111,10 @@ async function rebuild() {
     do {
       state.pending = false;
       const fonts = await loadFonts();
-      state.result = await buildOutput(state.analysis, { ...state.opts, mixedMode: MIXED_MODE, excluded: state.excluded, aliases: state.aliases }, fonts);
+      state.result = await buildOutput(state.analysis, {
+        ...state.opts, mixedMode: MIXED_MODE, excluded: state.excluded, aliases: state.aliases,
+        extraExclusions: state.extraExclusions,
+      }, fonts);
     } while (state.pending);
     if (state.url) URL.revokeObjectURL(state.url);
     state.url = URL.createObjectURL(new Blob([state.result.pdf as BlobPart], { type: 'application/pdf' }));
@@ -141,6 +146,8 @@ function renderStats() {
   const warns: string[] = [];
   if (a.duplicateOrderIds.length) warns.push(`<b>${a.duplicateOrderIds.length} đơn bị trùng</b> (cùng Order ID ở nhiều file) — chỉ giữ 1 bản.`);
   if (a.fallbackOrderIds.length) warns.push(`<b>${a.fallbackOrderIds.length} đơn</b> có bố cục lạ nên giữ nguyên trang gốc (vẫn đã xóa dòng quà): …${a.fallbackOrderIds.map((x) => esc(x.slice(-6))).join(', …')}`);
+  const empty = r.placed.filter((p) => !productRows(p.order).length);
+  if (empty.length) warns.push(`<b>${empty.length} đơn không còn sản phẩm nào</b> sau khi loại trừ — kiểm tra lại mục "Loại trừ sản phẩm": ${empty.map((p) => esc(p.order.recipientName)).join(', ')}.`);
   const same = r.placed.filter((p) => p.sameCustomer?.index === 1);
   if (same.length) warns.push(`<b>${same.length} khách đặt nhiều đơn</b> — nhãn có ghi "CÙNG KHÁCH", nên gói chung: ${same.map((p) => esc(p.order.recipientName)).join(', ')}.`);
   $('warnings').innerHTML = warns.map((w) => `<div class="warn">${w}</div>`).join('');
@@ -149,7 +156,93 @@ function renderStats() {
 function renderSidebar() {
   renderOptions();
   renderAliases();
+  renderExclusions();
 }
+
+/* ---------------- loại trừ sản phẩm ---------------- */
+
+const removeGiftsBox = $<HTMLInputElement>('opt-remove-gifts');
+const extraForm = $('extra-form');
+const extraInput = $<HTMLInputElement>('extra-input');
+const confirmDlg = $<HTMLDialogElement>('confirm-extra');
+
+/** Tên SP (khác quà) khớp đoạn chữ — để người dùng thấy trước sẽ xoá gì */
+function matchedNames(text: string): string[] {
+  const names = new Set<string>();
+  for (const o of state.analysis?.orders ?? []) {
+    for (const r of o.rows) if (!r.isGift && matchesExtra(r.name, [text])) names.add(r.name);
+  }
+  return [...names];
+}
+
+function renderExclusions() {
+  removeGiftsBox.checked = state.opts.removeGifts;
+  const orders = state.analysis?.orders ?? [];
+  $('extra-list').innerHTML = state.extraExclusions.map((t, i) => {
+    const n = countExclusionMatches(orders, t);
+    return `<div class="extra-chip"><span>Loại trừ: <b>${esc(t)}</b> <small>(${n ? `${n} dòng` : 'chưa khớp dòng nào'})</small></span>
+      <button class="btn btn-sm" type="button" data-remove-extra="${i}" aria-label="Bỏ luật ${esc(t)}">Bỏ</button></div>`;
+  }).join('');
+  $('extra-list').querySelectorAll<HTMLButtonElement>('button[data-remove-extra]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.extraExclusions.splice(+b.dataset.removeExtra!, 1);
+      saveExtraExclusions(state.extraExclusions);
+      renderExclusions();
+      scheduleRebuild();
+    });
+  });
+  updateExtraPreview();
+}
+
+function updateExtraPreview() {
+  const t = extraInput.value.trim();
+  const el = $('extra-preview');
+  if (!t) { el.textContent = 'Sản phẩm nào có tên chứa đoạn chữ này sẽ bị bỏ khỏi nhãn.'; return; }
+  const names = matchedNames(t);
+  const n = countExclusionMatches(state.analysis?.orders ?? [], t);
+  el.innerHTML = n
+    ? `Sẽ bỏ <b>${n} dòng</b>: ${names.slice(0, 3).map(esc).join('; ')}${names.length > 3 ? '…' : ''}`
+    : 'Chưa khớp sản phẩm nào trong file hiện tại (vẫn áp dụng cho file sau).';
+}
+
+function closeExtraForm() {
+  extraInput.value = '';
+  extraForm.hidden = true;
+  $('btn-extra').hidden = false;
+}
+
+function addExtra() {
+  const t = extraInput.value.trim();
+  if (!t) { extraInput.focus(); return; }
+  if (!state.extraExclusions.some((x) => x.toLocaleLowerCase('vi') === t.toLocaleLowerCase('vi'))) {
+    state.extraExclusions.push(t);
+    saveExtraExclusions(state.extraExclusions);
+  }
+  closeExtraForm();
+  renderExclusions();
+  scheduleRebuild();
+}
+
+removeGiftsBox.addEventListener('change', () => {
+  state.opts.removeGifts = removeGiftsBox.checked;
+  saveOptions(state.opts);
+  scheduleRebuild();
+});
+$('btn-extra').addEventListener('click', () => {
+  confirmDlg.returnValue = '';
+  confirmDlg.showModal();
+});
+confirmDlg.addEventListener('close', () => {
+  if (confirmDlg.returnValue !== 'yes') return;
+  extraForm.hidden = false;
+  $('btn-extra').hidden = true;
+  updateExtraPreview();
+  extraInput.focus();
+});
+extraInput.addEventListener('input', updateExtraPreview);
+extraInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addExtra(); } });
+$('extra-add').addEventListener('click', addExtra);
+$('extra-cancel').addEventListener('click', closeExtraForm);
 
 function renderOptions() {
   const o = state.opts;
@@ -195,7 +288,8 @@ function renderOrders() {
   const a = state.analysis!;
   const r = state.result!;
   // hiện cả đơn đã bỏ chọn, theo đúng thứ tự nhóm
-  const { groups } = arrangeOrders(a.orders, { mixedMode: MIXED_MODE });
+  const shown = applyExclusions(a.orders, { removeGifts: state.opts.removeGifts, extraExclusions: state.extraExclusions });
+  const { groups } = arrangeOrders(shown, { mixedMode: MIXED_MODE });
   const placedById = new Map(r.placed.map((p) => [p.order.orderId, p]));
   const alias = (name: string) => state.aliases[aliasKey(name)] || name;
 
@@ -216,7 +310,7 @@ function renderOrders() {
             ${p.variant ? `<div class="order-variant">${esc(p.variant)}</div>` : ''}
             <div class="order-meta">
               ${p.qty > 1 ? `<span class="tag tag-qty">x${p.qty}</span>` : ''}
-              ${gifts ? `<span class="tag tag-gift">−${gifts} quà</span>` : ''}
+              ${gifts ? `<span class="tag tag-gift">−${gifts} dòng</span>` : ''}
               ${placed?.sameCustomer ? `<span class="tag tag-same">cùng khách ${placed.sameCustomer.index}/${placed.sameCustomer.count}</span>` : ''}
               …${esc(o.orderId.slice(-6))}${placed ? ` · ${placed.indexInGroup}/${placed.groupSize}` : ''}
             </div>

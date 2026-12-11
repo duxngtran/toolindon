@@ -5,7 +5,8 @@
 import { arrangeOrders, type MixedMode, type OrderGroup, type PlacedOrder } from './arrange.ts';
 import { Composer, type Fonts } from './compose.ts';
 import { extractLayouts, type PdfjsLike } from './extract.ts';
-import { parseOrders } from './parser.ts';
+import { isGiftName, parseOrders } from './parser.ts';
+import { applyExclusions, type ExclusionOptions } from './exclusions.ts';
 import { ordersCsv, pickingList, type PickLine } from './summary.ts';
 import { giftRows, type Order } from './types.ts';
 
@@ -21,7 +22,7 @@ export interface Analysis {
   fallbackOrderIds: string[];
 }
 
-export interface BuildOptions {
+export interface BuildOptions extends ExclusionOptions {
   mixedMode: MixedMode;
   summaryPage: boolean;
   separatorPages: boolean;
@@ -32,6 +33,8 @@ export interface BuildOptions {
 }
 
 export const DEFAULT_BUILD_OPTIONS: BuildOptions = {
+  removeGifts: true,
+  extraExclusions: [],
   mixedMode: 'separate',
   summaryPage: true,
   separatorPages: false,
@@ -43,7 +46,10 @@ export const DEFAULT_BUILD_OPTIONS: BuildOptions = {
 
 export interface BuildStats {
   orders: number;
+  /** Dòng [QUÀ TẶNG KHÔNG BÁN] đã bỏ */
   giftRowsRemoved: number;
+  /** Dòng bị bỏ do luật loại trừ thêm */
+  extraRowsRemoved: number;
   pagesIn: number;
   pagesOut: number;
   summaryPages: number;
@@ -83,11 +89,15 @@ export async function analyzeFiles(files: SourceFile[], pdfjs: PdfjsLike, onProg
 }
 
 /** "34 đơn · bỏ 30 dòng quà · 65 → 36 trang". `forPdf`: font nhúng không có ký tự "→". */
-export const statsLine = (s: Pick<BuildStats, 'orders' | 'giftRowsRemoved' | 'pagesIn' | 'pagesOut'>, forPdf = false) =>
-  `${s.orders} đơn · bỏ ${s.giftRowsRemoved} dòng quà · ${s.pagesIn} ${forPdf ? 'còn' : '→'} ${s.pagesOut} trang`;
+export const statsLine = (
+  s: Pick<BuildStats, 'orders' | 'giftRowsRemoved' | 'pagesIn' | 'pagesOut'> & { extraRowsRemoved?: number },
+  forPdf = false,
+) =>
+  `${s.orders} đơn · bỏ ${s.giftRowsRemoved} dòng quà${s.extraRowsRemoved ? ` + ${s.extraRowsRemoved} dòng loại trừ` : ''}` +
+  ` · ${s.pagesIn} ${forPdf ? 'còn' : '→'} ${s.pagesOut} trang`;
 
 export async function buildOutput(analysis: Analysis, opts: BuildOptions, fonts: Fonts): Promise<BuildResult> {
-  const chosen = analysis.orders.filter((o) => !opts.excluded.has(o.orderId));
+  const chosen = applyExclusions(analysis.orders.filter((o) => !opts.excluded.has(o.orderId)), opts);
   const { groups, placed } = arrangeOrders(chosen, { mixedMode: opts.mixedMode });
   const composer = await Composer.create(analysis.files.map((f) => f.bytes), chosen, fonts, opts);
 
@@ -103,14 +113,16 @@ export async function buildOutput(analysis: Analysis, opts: BuildOptions, fonts:
     }
   }
 
-  const giftRowsRemoved = chosen.reduce((s, o) => s + giftRows(o).length, 0);
+  const removed = chosen.flatMap((o) => giftRows(o));
+  const giftRowsRemoved = removed.filter((r) => isGiftName(r.name)).length;
+  const extraRowsRemoved = removed.length - giftRowsRemoved;
   const base = composer.stats.labelPages + composer.stats.separatorPages;
   if (opts.summaryPage && chosen.length) {
     // số trang tổng kết phụ thuộc độ dài danh sách → dựng thử để đếm rồi ghi số cuối cùng
     const probe = await Composer.create([], [], fonts, opts);
     probe.addSummary(placed, '', W, H);
     const pagesOut = base + probe.stats.summaryPages;
-    composer.addSummary(placed, statsLine({ orders: chosen.length, giftRowsRemoved, pagesIn: analysis.totalPages, pagesOut }, true), W, H);
+    composer.addSummary(placed, statsLine({ orders: chosen.length, giftRowsRemoved, extraRowsRemoved, pagesIn: analysis.totalPages, pagesOut }, true), W, H);
   }
 
   if (composer.stats.summaryPages) {
@@ -120,6 +132,7 @@ export async function buildOutput(analysis: Analysis, opts: BuildOptions, fonts:
   const stats: BuildStats = {
     orders: chosen.length,
     giftRowsRemoved,
+    extraRowsRemoved,
     pagesIn: analysis.totalPages,
     pagesOut: composer.out.getPageCount(),
     summaryPages: composer.stats.summaryPages,
