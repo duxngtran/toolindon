@@ -9,6 +9,7 @@
  *  - Đánh dấu đơn trùng khách/địa chỉ.
  */
 import { isGiftName } from './parser.ts';
+import { PLATFORM_ORDER } from './platforms.ts';
 import { productRows, type Order, type OrderRow } from './types.ts';
 
 export type MixedMode = 'separate' | 'primary';
@@ -52,6 +53,9 @@ export const productKey = (name: string, variant: string) => `${norm(name)}\u000
 
 export const nameKey = (name: string) => norm(name);
 
+/** Tên dùng để XẾP: bỏ các nhãn trong ngoặc ở đầu ("[Tự Ráp]", "[ MUA 1 TẶNG 1 ]"…) */
+export const sortName = (name: string) => name.replace(/^(\s*\[[^\]]*\]\s*)+/, '').trim() || name;
+
 export function customerKey(o: Order): string {
   return [o.recipientName, o.address, o.phone].map(norm).join('|');
 }
@@ -87,7 +91,7 @@ function productsByName(o: Order) {
 
 export function arrangeOrders(orders: Order[], opts: ArrangeOptions): { groups: OrderGroup[]; placed: PlacedOrder[] } {
   const groups = new Map<string, OrderGroup>();
-  const sortKey = new Map<PlacedOrder, { variant: string; qty: number; mixed: number; idx: number }>();
+  const sortKey = new Map<PlacedOrder, { variant: string; qty: number; mixed: number; platform: number; idx: number }>();
 
   orders.forEach((order, idx) => {
     const prods = productsByName(order);
@@ -112,19 +116,20 @@ export function arrangeOrders(orders: Order[], opts: ArrangeOptions): { groups: 
     g.orders.push(p);
     g.totalQty += totalQty;
     // xếp theo phân loại, rồi SL của SP chính (đơn thuần: = tổng SL)
-    sortKey.set(p, { variant, qty: mainQty, mixed: isMixed ? 1 : 0, idx });
+    sortKey.set(p, { variant, qty: mainQty, mixed: isMixed ? 1 : 0, platform: PLATFORM_ORDER.indexOf(order.platform), idx });
   });
 
   const sorted = [...groups.values()].sort((a, b) => {
     if (a.isMixed !== b.isMixed) return a.isMixed ? 1 : -1;
-    return collator.compare(a.name, b.name);
+    return collator.compare(sortName(a.name), sortName(b.name)) || collator.compare(a.name, b.name);
   });
 
   const placed: PlacedOrder[] = [];
   for (const g of sorted) {
     g.orders.sort((a, b) => {
       const ka = sortKey.get(a)!; const kb = sortKey.get(b)!;
-      return collator.compare(ka.variant, kb.variant) || ka.qty - kb.qty || ka.mixed - kb.mixed || ka.idx - kb.idx;
+      // Tên SP + phân loại → SL tăng dần → sàn (chỉ để xếp các đơn giống hệt nhau)
+      return collator.compare(ka.variant, kb.variant) || ka.qty - kb.qty || ka.mixed - kb.mixed || ka.platform - kb.platform || ka.idx - kb.idx;
     });
     g.orders.forEach((p, i) => { p.indexInGroup = i + 1; p.groupSize = g.orders.length; });
     if (!g.isMixed) {

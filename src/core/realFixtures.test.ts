@@ -99,8 +99,21 @@ describe.skipIf(!privateFiles.length)('mọi nhãn thật trong fixtures/private
     const an = await analyzeFiles([{ name, bytes: src }], PJ);
     expect(an.orders.length).toBeGreaterThan(0);
     expect(an.fallbackOrderIds).toEqual([]);
+    expect(an.unknownPages).toEqual([]);
     const r = await buildOutput(an, { ...DEFAULT_BUILD_OPTIONS, summaryPage: false }, fonts);
     expect(r.stats.pagesOut).toBe(an.orders.length);
+
+    if (an.orders.some((o) => o.platform !== 'tiktok')) {
+      // sàn khác: đọc lại PDF kết quả → đủ đơn, đúng thứ tự, sạch quà, cùng khổ, không co nhãn
+      const { parseAllPages } = await import('./platforms.ts');
+      const outLayouts = await extractLayouts(r.pdf, 0, PJ);
+      expect(new Set(outLayouts.map((l) => `${l.width}x${l.height}`)).size).toBe(1);
+      expect(r.stats.scaledPages).toBe(0);
+      const again = parseAllPages(outLayouts);
+      expect(again.orders.map((o) => o.orderId)).toEqual(r.placed.map((p) => p.order.orderId));
+      for (const o of again.orders) expect(o.rows.filter((x) => x.giftLike ?? x.isGift), o.orderId).toEqual([]);
+      return;
+    }
 
     const layouts = await extractLayouts(r.pdf, 0, PJ);
     for (const l of layouts) {
