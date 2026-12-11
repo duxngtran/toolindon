@@ -1,21 +1,32 @@
-# TikTok Label Cleaner — Lồng Chim Trần Gia
+# Làm sạch & sắp xếp nhãn đơn hàng — Lồng Chim Trần Gia
 
-Kéo thả file PDF nhãn (Shipping label + Packing slip) tải từ TikTok Seller Center,
-công cụ sẽ:
+Kéo thả file PDF nhãn đơn hàng của **TikTok Shop**, **Shopee** (SPX, VNPost, GHN) và
+**Viettel Post**. File thả vào chỉ được đưa vào **danh sách chờ** (tên file, số trang, sàn
+nhận ra, nút ✕). Bấm **BẮT ĐẦU** thì công cụ gộp mọi file rồi:
 
-- Xoá các dòng `[QUÀ TẶNG KHÔNG BÁN] …` (xoá thật, không che trắng) và sửa lại `Qty Total`.
-  Mục *Loại trừ sản phẩm*: ô này tích sẵn cho người dùng mới; có thể loại trừ thêm SP khác
-  theo một phần tên (hỏi xác nhận trước, xem trước số dòng sẽ bỏ, lưu trên máy).
-- Gộp trang tràn → mỗi đơn đúng 1 trang nhãn.
-- Sắp xếp: nhóm theo **tên SP** (mọi phân loại của cùng SP chung 1 nhóm); trong nhóm các đơn
-  cùng phân loại đứng liền nhau, SL tăng dần. Đơn mua nhiều phân loại của cùng 1 SP vẫn thuộc nhóm đó.
-- In dải nhóm: tên SP, phân loại và SL của SKU (`TRE GIÀ` / `THÁI ĐẤU · SL 2`), dấu to `x2`/`x3`, cờ `CÙNG KHÁCH 1/2`.
-- Trang tổng kết (danh sách nhặt hàng) ở đầu file, tuỳ chọn trang ngăn cách giữa các nhóm.
-- Xem trước PDF ngay trên màn hình; In ngay / Tải PDF / Tải CSV đối soát / Làm lại.
+- Xoá dòng quà tặng ở mọi sàn (xoá thật, không che trắng) và sửa lại tổng SL
+  (`Qty Total` của TikTok, `Tổng SL sản phẩm` của Shopee). Từ khóa quà mặc định:
+  `[QUÀ TẶNG KHÔNG BÁN]` (khớp ở **đầu** tên), `tặng kèm`, `quà tặng` (khớp ở **cuối** tên) —
+  nên `[ MUA 1 TẶNG 1 ] Nước giặt…` vẫn là SP thật. Sửa được từ khóa trong mục *Loại trừ sản phẩm*;
+  có thể loại trừ thêm SP khác theo một phần tên (hỏi xác nhận trước, lưu trên máy).
+- TikTok: gộp trang tràn → mỗi đơn đúng 1 trang. Shopee/Viettel: giữ nguyên cả nhãn,
+  chỉ xoá dòng quà tại chỗ; Viettel được cắt đúng vùng nhãn trên trang A4 và **in đè số thứ tự mới**.
+- Sắp xếp chung, không quan tâm sàn: **tên SP + phân loại → SL tăng dần → sàn**
+  (bỏ qua nhãn trong ngoặc ở đầu tên như `[Tự Ráp]` khi xếp). Cùng 1 SP ở nhiều sàn vẫn liền nhau.
+- Dải nhóm trên nhãn (tên SP · phân loại · SL), dấu to `x2`/`x3`, cờ `CÙNG KHÁCH 1/2` (mọi sàn).
+- Trang tổng kết (danh sách nhặt hàng chung), có ghi nguồn khi gộp nhiều sàn: `SPX 2 · TikTok 3`.
+- Cảnh báo đỏ khi nhãn Shopee có thể **ẩn bớt sản phẩm** (Tổng SL lớn hơn số SP in trên nhãn).
+- Trang không nhận ra mẫu đơn: báo "Không nhận ra mẫu đơn", vẫn in nguyên bản ở cuối, không sắp xếp.
+- Khung *Trước/Sau* tô đỏ các dòng bị xoá. In ngay / Tải PDF / Tải CSV đối soát / Làm lại.
 
 **Mọi xử lý chạy trong trình duyệt. File không được gửi lên mạng.**
 Barcode, mã vận đơn, thông tin vận chuyển được giữ nguyên dạng vector (có test so từng điểm ảnh).
-Khổ giấy giữ nguyên như file gốc (A6 298×420pt) — khi in chọn **Tỉ lệ 100% / Kích thước thực**.
+
+**Khổ giấy:** mỗi sàn có khổ nhãn khác nhau mà hộp thoại in chỉ dùng 1 khổ, nên mọi nhãn được
+đặt vào giữa một khổ chung ở tỉ lệ 100%. Mặc định *Tự động* = khổ của nhãn lớn nhất (chỉ in
+TikTok thì giữ nguyên A6 298×420pt như file gốc). Chọn khổ máy in trong *Tùy chọn* (A6, 100×150,
+100×100, A5, A4); nhãn lớn hơn khổ giấy được thu nhỏ vừa đủ kèm cảnh báo kiểm tra barcode.
+Khi in chọn **Tỉ lệ 100% / Kích thước thực**.
 
 ## Chạy
 
@@ -28,31 +39,34 @@ npm run build        # bản tĩnh trong dist/ — mở bằng bất kỳ web se
 ## Test
 
 ```bash
-npm test             # Vitest: parser, sắp xếp, dựng PDF, so ảnh barcode
+npm test             # Vitest: parser từng sàn, sắp xếp, dựng PDF, so ảnh barcode
 npm run test:e2e     # Playwright trên Chromium + Edge (lần đầu: npx playwright install chromium)
-node scripts/make-fixture.ts   # tạo lại fixtures/sample-34-orders.pdf (34 đơn giả, 65 trang)
+node scripts/make-fixture.ts             # tạo lại fixtures/sample-34-orders.pdf (TikTok, 34 đơn giả)
+node scripts/make-fixture-platforms.ts   # tạo lại fixtures/sample-shopee.pdf, sample-viettel.pdf
 ```
 
-- `fixtures/sample-34-orders.pdf` — nhãn GIẢ cùng bố cục, dữ liệu bịa, commit được.
+- `fixtures/sample-*.pdf` — nhãn GIẢ đúng bố cục từng sàn, dữ liệu bịa, commit được.
 - `fixtures/private/` — nhãn THẬT để kiểm tra thêm; **đã gitignore** vì có thông tin khách.
-  Test trên file thật tự bỏ qua nếu thư mục này trống.
+  Mọi PDF thả vào đây được test tự động; test trên file thật tự bỏ qua nếu thư mục trống.
 
 ## Cấu trúc
 
 | File | Việc |
 |---|---|
 | `src/core/contentStream.ts` | Tokenizer + thông dịch content stream; xoá lệnh vẽ chữ theo vùng |
-| `src/core/extract.ts` | pdfjs (chữ) + bộ thông dịch (đường kẻ) → `PageLayout` |
-| `src/core/parser.ts` | Nhãn TikTok → `Order[]` (xem `.claude/skills/tiktok-label-parser`) |
+| `src/core/extract.ts` | pdfjs (chữ) + bộ thông dịch (đường kẻ, khung nội dung) → `PageLayout` |
+| `src/core/platforms.ts` | Nhận diện sàn từng trang, gọi đúng parser |
+| `src/core/parsers/` | `tiktok.ts` (→ `parser.ts`), `shopee.ts` (SPX/VNPost/GHN), `viettel.ts` — cùng trả về `Order` |
+| `src/core/gifts.ts`, `exclusions.ts` | Từ khóa quà, luật loại trừ |
 | `src/core/arrange.ts` | Nhóm, sắp xếp, đánh dấu trùng khách |
-| `src/core/compose.ts` | Dựng PDF: ghép lát cắt vector, dải nhóm, trang tổng kết |
-| `src/core/pipeline.ts` | `analyzeFiles` → `buildOutput` |
+| `src/core/compose.ts` | Dựng PDF: lát cắt vector (TikTok), nhãn nguyên khối (sàn khác), khổ giấy, dải nhóm, tổng kết |
+| `src/core/pipeline.ts` | `scanFile` (danh sách chờ) → `analyzeFiles` → `buildOutput` |
 | `src/main.ts`, `src/ui/*` | Giao diện |
 
 ## Quyết định
 
 - **Đơn nhiều SP khác nhau** (chốt 11/12/2026): gom vào nhóm "Đơn hỗn hợp" ở cuối file.
-  Phần lõi vẫn hỗ trợ cách "xếp theo SP chính + ghi '+ SP khác'" (`mixedMode: 'primary'`)
-  nhưng không hiện trên giao diện.
+- **Xoá quà ở mọi sàn**, giống TikTok (chốt 11/12/2026).
+- **Sắp xếp theo SP trước, không quan tâm sàn**; sàn chỉ dùng để xếp các đơn giống hệt nhau.
 - **Tên ngắn trên dải nhóm** — mặc định là tên SP đầy đủ (bị cắt bớt); đặt tên ngắn
   như "TRE GIÀ" trong mục *Tên ngắn cho dải nhóm*, được lưu trên máy cho lần sau.

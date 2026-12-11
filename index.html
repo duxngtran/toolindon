@@ -4,14 +4,14 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Làm sạch nhãn TikTok — Lồng Chim Trần Gia</title>
+    <title>Làm sạch &amp; sắp xếp nhãn đơn hàng — Lồng Chim Trần Gia</title>
   </head>
   <body>
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">TG</span>
         <div>
-          <h1>Làm sạch nhãn TikTok</h1>
+          <h1>Làm sạch &amp; sắp xếp nhãn đơn hàng</h1>
           <p class="brand-sub">Lồng Chim Trần Gia</p>
         </div>
       </div>
@@ -31,9 +31,19 @@
             <path d="M28 6v10h10M26 24v12M20 30l6 6 6-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span class="drop-title">Kéo thả file PDF nhãn vào đây</span>
-          <span class="drop-hint">hoặc <u>bấm để chọn file</u> · chọn được nhiều file để gộp nhiều đợt in</span>
+          <span class="drop-hint">hoặc <u>bấm để chọn file</u> · TikTok, Shopee (SPX, VNPost, GHN), Viettel Post · thả nhiều file để gộp</span>
         </label>
         <p class="drop-error" id="drop-error" role="alert" hidden></p>
+
+        <div id="queue" class="queue" hidden>
+          <div class="queue-head">
+            <h2>Danh sách chờ</h2>
+            <span id="queue-summary" class="pill"></span>
+          </div>
+          <ul id="queue-list" class="queue-list" aria-live="polite"></ul>
+          <button id="btn-start" class="btn btn-start" type="button" disabled>BẮT ĐẦU</button>
+          <button id="btn-back" class="btn btn-ghost btn-wide" type="button" hidden>← Quay lại kết quả đang xem</button>
+        </div>
       </section>
 
       <!-- Màn 2: đang xử lý -->
@@ -80,8 +90,17 @@
             <summary>Loại trừ sản phẩm</summary>
             <label class="opt">
               <input type="checkbox" id="opt-remove-gifts" />
-              <span>Loại bỏ [QUÀ TẶNG KHÔNG BÁN]<small>Bỏ mọi dòng có tên bắt đầu bằng tiền tố này và sửa lại Qty Total</small></span>
+              <span>Loại bỏ quà tặng<small>Bỏ dòng quà ở mọi sàn và sửa lại tổng SL (Qty Total / Tổng SL sản phẩm)</small></span>
             </label>
+            <div class="gift-kw">
+              <p class="muted">Từ khóa quà: trong <b>[ngoặc]</b> thì khớp ở <b>đầu</b> tên SP, còn lại khớp ở <b>cuối</b> tên SP.</p>
+              <div id="gift-list" class="gift-list"></div>
+              <div class="extra-row">
+                <input id="gift-input" type="text" placeholder="Thêm từ khóa, vd: hàng tặng" maxlength="60" autocomplete="off" />
+                <button id="gift-add" class="btn btn-sm" type="button">Thêm</button>
+                <button id="gift-reset" class="btn btn-sm btn-ghost" type="button">Mặc định</button>
+              </div>
+            </div>
             <div id="extra-list" class="extra-list"></div>
             <div id="extra-form" class="extra-form" hidden>
               <label for="extra-input">Tên sản phẩm cần loại trừ (chỉ cần một phần tên)</label>
@@ -108,7 +127,7 @@
       </section>
     </main>
 
-    <div id="drag-overlay" class="drag-overlay" hidden><span>Thả file để thêm vào</span></div>
+    <div id="drag-overlay" class="drag-overlay" hidden><span>Thả file để thêm vào danh sách chờ</span></div>
 
     <dialog id="compare" class="compare">
       <form method="dialog" class="compare-head">
@@ -116,7 +135,7 @@
         <button class="btn" value="close">Đóng</button>
       </form>
       <div class="compare-body">
-        <figure><figcaption>Trước (file gốc)</figcaption><div id="compare-before" class="pages"></div></figure>
+        <figure><figcaption>Trước (file gốc) · <span class="mark-legend">dòng bị xóa tô đỏ</span></figcaption><div id="compare-before" class="pages"></div></figure>
         <figure><figcaption>Sau (sẽ in)</figcaption><div id="compare-after" class="pages"></div></figure>
       </div>
     </dialog>
@@ -125,7 +144,7 @@
       <form method="dialog">
         <h2>Loại trừ thêm sản phẩm?</h2>
         <p>Bạn có chắc chắn muốn loại bỏ thêm sản phẩm khác khỏi nhãn không?</p>
-        <p class="muted">Dòng sản phẩm bị loại sẽ <b>không được in</b> và không tính vào Qty Total. Nhập nhầm có thể khiến gói thiếu hàng.</p>
+        <p class="muted">Dòng sản phẩm bị loại sẽ <b>không được in</b> và không tính vào tổng SL. Nhập nhầm có thể khiến gói thiếu hàng.</p>
         <div class="confirm-actions">
           <button class="btn" value="no" autofocus>Không</button>
           <button class="btn btn-danger" value="yes">Có, tôi muốn loại bỏ</button>

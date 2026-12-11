@@ -238,3 +238,68 @@ main { flex: 1; display: flex; min-height: 0; }
   .preview iframe { min-height: 80vh; }
   .privacy { display: none; }
 }
+
+/* ---------- danh sách chờ + nút BẮT ĐẦU ---------- */
+#view-drop { overflow-y: auto; }
+#view-drop:has(.queue:not([hidden])) { justify-content: flex-start; }
+#view-drop:has(.queue:not([hidden])) .dropzone { min-height: 200px; gap: 8px; padding: 20px; }
+#view-drop:has(.queue:not([hidden])) .drop-icon { width: 52px; height: 52px; }
+.queue {
+  width: min(880px, 100%); background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
+}
+.queue-head { display: flex; align-items: center; justify-content: space-between; }
+.queue-head h2 { margin: 0; font-size: 18px; }
+.queue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.queue-item {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  border: 1.5px solid var(--line); border-radius: 12px; background: #fff;
+}
+.queue-item.error { border-color: #e8b4ae; background: #fdf3f2; }
+.qi-icon { width: 28px; height: 28px; flex: none; color: var(--muted); }
+.qi-main { flex: 1; min-width: 0; }
+.qi-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qi-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+.qi-remove {
+  flex: none; width: 44px; height: 44px; border-radius: 10px; border: 1.5px solid var(--line);
+  background: var(--card); color: var(--muted); font-size: 18px; cursor: pointer;
+}
+.qi-remove:hover { color: var(--danger); border-color: var(--danger); }
+.badge { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: 13px; font-weight: 700; background: var(--line); color: var(--ink); }
+.badge-tiktok { background: #1c1a16; color: #fff; }
+.badge-spx, .badge-shopee { background: #fde4d8; color: #b33a0c; }
+.badge-vnpost { background: #fff1c7; color: #7a5600; }
+.badge-ghn { background: #ffe3cc; color: #a34a00; }
+.badge-viettel { background: #ffdfe0; color: #b0141c; }
+.badge-warn { background: var(--warn-soft); color: var(--warn); }
+.badge-err { background: #fbe2df; color: var(--danger); }
+.badge-wait { background: var(--accent-soft); color: var(--accent); }
+.btn-start {
+  width: 100%; min-height: 64px; font-size: 22px; font-weight: 700; letter-spacing: .5px; border-radius: 14px;
+  background: #1f8a4c; border-color: #1f8a4c; color: #fff;
+}
+.btn-start:hover:not(:disabled) { background: #187340; }
+.btn-start:disabled { background: #b9c9bf; border-color: #b9c9bf; cursor: not-allowed; opacity: 1; }
+
+/* ---------- từ khóa quà, khổ giấy, cảnh báo, nhãn sàn ---------- */
+.gift-kw { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 10px; border-bottom: 1px solid var(--line); }
+.gift-kw p { margin: 0; font-size: 13px; }
+.gift-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.gift-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 700;
+}
+.gift-chip button {
+  width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
+}
+.gift-chip button:hover { background: #cfe3d7; }
+.opt-select { flex-wrap: wrap; }
+.opt-select select {
+  width: 100%; min-height: 44px; font: inherit; font-size: 15px; padding: 6px 10px;
+  border: 1.5px solid var(--line); border-radius: 10px; background: #fff;
+}
+.warn-red { background: #fbe2df; border-color: #e8b4ae; color: var(--danger); }
+.warn-red b { color: var(--danger); }
+.tag-pf { background: var(--line); color: var(--ink); font-weight: 600; }
+.tag-red { background: #fbe2df; color: var(--danger); }
+.mark-legend { color: var(--danger); font-weight: 700; }

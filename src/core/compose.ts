@@ -9,14 +9,17 @@
  */
 import fontkit from '@pdf-lib/fontkit';
 import {
-  PDFArray, PDFDocument, PDFName, PDFRef, StandardFonts, concatTransformationMatrix, drawObject,
-  popGraphicsState, pushGraphicsState, rgb, type PDFFont, type PDFPage,
+  PDFArray, PDFDocument, PDFName, PDFRef, StandardFonts, clip, closePath, concatTransformationMatrix, drawObject,
+  endPath, lineTo, moveTo, popGraphicsState, pushGraphicsState, rgb, type PDFFont, type PDFPage,
 } from 'pdf-lib';
 import { MIXED_KEY, distinctProducts, type OrderGroup, type PlacedOrder } from './arrange.ts';
 import { removeTextInRegions, type Rect } from './contentStream.ts';
 import { getPageContent } from './pdfStreams.ts';
-import { pickingList } from './summary.ts';
+import { pickingList, sourcesText } from './summary.ts';
 import { productQty, type Band, type Order, type OrderPageInfo } from './types.ts';
+
+/** Trang nguồn giữ nguyên (không nhận ra mẫu đơn) */
+export interface RawPageRef { fileIndex: number; pageIndex: number; width: number; height: number }
 
 export interface Fonts { regular: Uint8Array; bold: Uint8Array }
 
@@ -27,13 +30,21 @@ export interface ComposeOptions {
   qtyMarker: boolean;
   /** Tên ngắn tự đặt cho từng SP: aliasKey(name) → tên ngắn */
   aliases: Record<string, string>;
+  /** Khổ giấy in chung (pt). null = giữ khổ gốc của từng nhãn */
+  paper?: { w: number; h: number } | null;
 }
 
 export interface ComposeStats {
   labelPages: number;
   summaryPages: number;
   separatorPages: number;
+  rawPages: number;
+  /** Trang phải thu nhỏ vì nhãn lớn hơn khổ giấy */
+  scaledPages: number;
 }
+
+/** Nhãn lớn hơn khổ giấy không quá chừng này (pt) thì vẫn in 100%, chỉ căn giữa */
+const FIT_TOL = 1.5;
 
 const BIG = 1e5;
 const pageKey = (p: { fileIndex: number; pageIndex: number }) => `${p.fileIndex}:${p.pageIndex}`;
@@ -47,7 +58,16 @@ function removalRegions(order: Order): Map<string, Rect[]> {
   const map = new Map<string, Rect[]>();
   const add = (p: OrderPageInfo, r: Rect) => map.set(pageKey(p), [...(map.get(pageKey(p)) ?? []), r]);
   for (const row of order.rows) {
-    if (row.isGift) add(order.pages[row.pageRef], { x0: -BIG, x1: BIG, y0: row.band.bottom, y1: row.band.top });
+    if (row.isGift) add(order.pages[row.pageRef], { x0: row.x0 ?? -BIG, x1: row.x1 ?? BIG, y0: row.band.bottom, y1: row.band.top });
+  }
+  const g = order.generic;
+  if (g) {
+    const p0 = order.pages[0];
+    const t = g.totalLine;
+    if (t && order.rows.some((r) => r.isGift)) add(p0, { x0: t.x - 1, x1: t.x1 + 1, y0: t.band.bottom, y1: t.band.top });
+    const s = g.seqNo;
+    if (s) add(p0, { x0: s.x0, x1: s.x1, y0: s.band.bottom, y1: s.band.top });
+    return map;
   }
   for (const p of order.pages) {
     if (!p.qtyTotalBand) continue;
@@ -84,7 +104,9 @@ export class Composer {
   private cleaned = new Map<string, Uint8Array>();
   private forms = new Map<string, PDFRef>();
   private removals = new Map<string, Rect[]>();
-  stats: ComposeStats = { labelPages: 0, summaryPages: 0, separatorPages: 0 };
+  stats: ComposeStats = { labelPages: 0, summaryPages: 0, separatorPages: 0, rawPages: 0, scaledPages: 0 };
+  /** Đơn vừa dựng có bị thu nhỏ cho vừa khổ giấy không */
+  lastScaled = false;
 
   readonly out: PDFDocument;
   private srcDocs: PDFDocument[];
@@ -102,11 +124,11 @@ export class Composer {
     this.helv = helv; this.helvBold = helvBold; this.opts = opts;
   }
 
-  static async create(srcBytes: Uint8Array[], orders: Order[], fonts: Fonts, opts: ComposeOptions) {
+  static async create(srcBytes: Uint8Array[], orders: Order[], fonts: Fonts, opts: ComposeOptions, rawPages: RawPageRef[] = []) {
     const out = await PDFDocument.create();
     out.registerFontkit(fontkit);
-    out.setTitle('Nhãn TikTok đã làm sạch');
-    out.setCreator('TikTok Label Cleaner — Lồng Chim Trần Gia');
+    out.setTitle('Nhãn đơn hàng đã làm sạch');
+    out.setCreator('Làm sạch & sắp xếp nhãn đơn hàng — Lồng Chim Trần Gia');
     const srcDocs = await Promise.all(srcBytes.map((b) => PDFDocument.load(b, { ignoreEncryption: true, updateMetadata: false })));
     const c = new Composer(
       out, srcDocs,
@@ -117,14 +139,14 @@ export class Composer {
       opts,
     );
     for (const o of orders) for (const [k, r] of removalRegions(o)) c.removals.set(k, [...(c.removals.get(k) ?? []), ...r]);
-    await c.copyResources(orders);
+    await c.copyResources([...orders.flatMap((o) => o.pages), ...rawPages]);
     return c;
   }
 
   /** Chép Resources của mọi trang cần dùng — mỗi file 1 lần để font/ảnh không bị nhân bản. */
-  private async copyResources(orders: Order[]) {
+  private async copyResources(pages: { fileIndex: number; pageIndex: number }[]) {
     const need = new Map<number, Set<number>>();
-    for (const o of orders) for (const p of o.pages) {
+    for (const p of pages) {
       if (!need.has(p.fileIndex)) need.set(p.fileIndex, new Set());
       need.get(p.fileIndex)!.add(p.pageIndex);
     }
@@ -145,7 +167,7 @@ export class Composer {
     }
   }
 
-  private cleanedContent(p: OrderPageInfo): Uint8Array {
+  private cleanedContent(p: { fileIndex: number; pageIndex: number }): Uint8Array {
     const k = pageKey(p);
     let c = this.cleaned.get(k);
     if (!c) {
@@ -157,7 +179,7 @@ export class Composer {
   }
 
   /** Form XObject chỉ gồm dải `band` của trang (chữ ngoài dải cũng bị bỏ). */
-  private sliceForm(p: OrderPageInfo, band: Band): PDFRef {
+  private sliceForm(p: { fileIndex: number; pageIndex: number; width: number; height: number }, band: Band): PDFRef {
     const k = `${pageKey(p)}:${band.bottom.toFixed(2)}:${band.top.toFixed(2)}`;
     let ref = this.forms.get(k);
     if (!ref) {
@@ -178,17 +200,36 @@ export class Composer {
 
   /** Đặt dải `band` của trang nguồn sao cho mép trên của dải nằm ở `destTop`. */
   private place(page: PDFPage, src: OrderPageInfo, band: Band, destTop: number) {
+    this.placeAt(page, src, band, 0, destTop - band.top);
+  }
+
+  private placeAt(page: PDFPage, src: { fileIndex: number; pageIndex: number; width: number; height: number }, band: Band, dx: number, dy: number) {
     const name = page.node.newXObject('Sl', this.sliceForm(src, band));
     page.pushOperators(
       pushGraphicsState(),
-      concatTransformationMatrix(1, 0, 0, 1, 0, destTop - band.top),
+      concatTransformationMatrix(1, 0, 0, 1, dx, dy),
       drawObject(name),
       popGraphicsState(),
     );
   }
 
+  /**
+   * Trang mới cho 1 nhãn khổ w×h. Có khổ giấy chung → đặt nhãn vào giữa ở tỉ lệ
+   * 100%; nhãn lớn hơn khổ giấy thì thu nhỏ vừa đủ (và ghi nhận để cảnh báo).
+   * Mọi lệnh vẽ sau đó dùng toạ độ của nhãn, bị cắt trong khung nhãn.
+   */
   private newPage(w: number, h: number) {
-    return this.out.addPage([w, h]);
+    const paper = this.opts.paper;
+    if (!paper) return this.out.addPage([w, h]);
+    const page = this.out.addPage([paper.w, paper.h]);
+    const fits = w <= paper.w + FIT_TOL && h <= paper.h + FIT_TOL;
+    const s = fits ? 1 : Math.min(paper.w / w, paper.h / h);
+    const dx = (paper.w - w * s) / 2;
+    const dy = (paper.h - h * s) / 2;
+    if (!fits) { this.lastScaled = true; this.stats.scaledPages++; }
+    if (s !== 1 || Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) page.pushOperators(concatTransformationMatrix(s, 0, 0, s, dx, dy));
+    page.pushOperators(moveTo(0, 0), lineTo(w, 0), lineTo(w, h), lineTo(0, h), closePath(), clip(), endPath());
+    return page;
   }
 
   /** Vẽ lại số Qty Total, căn phải đúng chỗ số cũ. */
@@ -208,13 +249,63 @@ export class Composer {
     }
   }
 
-  /** Dựng nhãn cho 1 đơn; trả về các trang đã tạo. */
-  composeOrder(p: PlacedOrder): PDFPage[] {
+  /** Dựng nhãn cho 1 đơn; `seq` = số thứ tự của đơn trong file kết quả. */
+  composeOrder(p: PlacedOrder, seq?: number): PDFPage[] {
     const o = p.order;
-    const pages = o.composable ? this.composeCompact(o) : this.composeFallback(o);
-    if (pages[0] && o.pages[0].inTransit) this.drawStrip(pages[0], o.pages[0], p);
+    this.lastScaled = false;
+    let pages: PDFPage[];
+    if (o.generic) pages = [this.composeGeneric(p, seq)];
+    else {
+      pages = o.composable ? this.composeCompact(o) : this.composeFallback(o);
+      if (pages[0] && o.pages[0].inTransit) this.drawStrip(pages[0], o.pages[0], p);
+    }
     this.stats.labelPages += pages.length;
     return pages;
+  }
+
+  /**
+   * Nhãn Shopee / Viettel: giữ nguyên cả nhãn (vector), dòng quà đã bị xoá khỏi
+   * content stream; vẽ lại "Tổng SL sản phẩm" và số thứ tự; cắt đúng vùng nhãn.
+   */
+  private composeGeneric(p: PlacedOrder, seq?: number): PDFPage {
+    const o = p.order;
+    const g = o.generic!;
+    const src = o.pages[0];
+    const b = g.labelBox;
+    const page = this.newPage(b.x1 - b.x0, b.y1 - b.y0);
+    this.placeAt(page, src, { top: src.height + 1, bottom: -1 }, -b.x0, -b.y0);
+
+    const removed = o.rows.filter((r) => r.isGift);
+    if (g.totalLine && removed.length && o.printedQtyTotal != null) {
+      const n = Math.max(0, o.printedQtyTotal - removed.reduce((s, r) => s + r.qty, 0));
+      const t = g.totalLine;
+      page.drawText(t.template.replace('{n}', String(n)), { x: t.x - b.x0, y: t.y - b.y0, size: t.fs, font: this.bold, color: BLACK });
+    }
+    if (g.seqNo && seq != null) {
+      const s = g.seqNo;
+      const txt = String(seq);
+      const tw = this.bold.widthOfTextAtSize(txt, s.fs);
+      page.drawText(txt, { x: s.x + s.w / 2 - tw / 2 - b.x0, y: s.y - b.y0, size: s.fs, font: this.bold, color: BLACK });
+    }
+    // dải nhóm: ngay dưới dòng SP cuối cùng còn giữ, trong cột SP
+    const kept = o.rows.filter((r) => !r.isGift);
+    const lowest = kept.length ? Math.min(...kept.map((r) => r.band.bottom)) : g.bandSlot.top;
+    const top = Math.min(lowest - 1.5, g.bandSlot.top);
+    const avail = top - g.bandSlot.floor;
+    if (avail >= 13) {
+      const h = Math.min(17, avail - 1);
+      this.drawBand(page, { x0: g.bandSlot.x0 - b.x0, x1: g.bandSlot.x1 - b.x0, y0: top - h - b.y0, h }, p);
+    }
+    return page;
+  }
+
+  /** Trang không nhận ra mẫu đơn: in nguyên bản. */
+  composeRaw(src: RawPageRef): PDFPage {
+    this.lastScaled = false;
+    const page = this.newPage(src.width, src.height);
+    this.placeAt(page, src, { top: src.height + 1, bottom: -1 }, 0, 0);
+    this.stats.rawPages++;
+    return page;
   }
 
   private composeCompact(o: Order): PDFPage[] {
@@ -286,23 +377,27 @@ export class Composer {
     return (this.opts.aliases[aliasKey(name)] || name).toLocaleUpperCase('vi');
   }
 
-  /** Dải nhóm + dấu xN, đặt bên phải dòng "In transit by" (vùng trống sẵn có trên nhãn). */
+  /** TikTok: dải nhóm + dấu xN bên phải dòng "In transit by" (vùng trống sẵn có trên nhãn). */
   private drawStrip(page: PDFPage, info: OrderPageInfo, p: PlacedOrder) {
     const it = info.inTransit!;
-    const x1 = info.tableX1;
-    const y0 = it.y - 2.2;
-    const h = 17;
+    this.drawBand(page, { x0: Math.max(it.x + it.w + 6, info.width * 0.37), x1: info.tableX1, y0: it.y - 2.2, h: 17 }, p);
+  }
+
+  /** Dải nhóm (tên SP · phân loại · SL) + ô xN ở mép phải, trong khung cho trước. */
+  private drawBand(page: PDFPage, r: { x0: number; x1: number; y0: number; h: number }, p: PlacedOrder) {
+    const { x1, y0, h } = r;
+    const k = h / 17;
     let right = x1;
     if (this.opts.qtyMarker && p.qty > 1) {
       const t = `x${p.qty}`;
-      const size = 15;
-      const w = Math.max(30, this.bold.widthOfTextAtSize(t, size) + 8);
+      const size = 15 * k;
+      const w = Math.max(30 * k, this.bold.widthOfTextAtSize(t, size) + 8);
       page.drawRectangle({ x: x1 - w, y: y0, width: w, height: h, color: BLACK });
-      page.drawText(t, { x: x1 - w / 2 - this.bold.widthOfTextAtSize(t, size) / 2, y: y0 + 3.6, size, font: this.bold, color: WHITE });
+      page.drawText(t, { x: x1 - w / 2 - this.bold.widthOfTextAtSize(t, size) / 2, y: y0 + 3.6 * k, size, font: this.bold, color: WHITE });
       right = x1 - w - 2;
     }
     if (!this.opts.groupBand) return;
-    const x0 = Math.max(it.x + it.w + 6, info.width * 0.37);
+    const x0 = r.x0;
     const boxW = right - x0;
     if (boxW < 40) return;
     page.drawRectangle({ x: x0, y: y0, width: boxW, height: h, color: BLACK });
@@ -313,7 +408,7 @@ export class Composer {
     // dòng 2: phân loại · SL của SKU (thay cho số thứ tự trong nhóm)
     const suffixParts = [`SL ${p.qty}`];
     if (p.sameCustomer) suffixParts.push(`CÙNG KHÁCH ${p.sameCustomer.index}/${p.sameCustomer.count}`);
-    const suffix = ' · ' + suffixParts.join(' · ');
+    let suffix = ' · ' + suffixParts.join(' · ');
     const mainVariants = distinctProducts(p.order).filter((d) => aliasKey(d.name) === aliasKey(p.name));
     const head = mixedGroup
       ? `${distinctProducts(p.order).length} SẢN PHẨM`
@@ -321,13 +416,14 @@ export class Composer {
         // nhiều phân loại của cùng SP: ghi SL riêng từng phân loại
         ? mainVariants.map((d) => `${d.variant.toLocaleUpperCase('vi')} (${d.qty})`).join(' + ')
         : p.variant.toLocaleUpperCase('vi') + (p.isMixed ? ' + SP KHÁC' : '');
-    const l1 = fitText(this.bold, line1, maxW, 8, 5.5);
-    page.drawText(l1.text, { x: x0 + pad, y: y0 + h - 7.6, size: l1.size, font: this.bold, color: WHITE });
-    const size2 = 6.6;
+    if (!head) suffix = suffix.slice(3); // SP không có phân loại: "SL 1", không phải "· SL 1"
+    const l1 = fitText(this.bold, line1, maxW, 8 * k, 5.5 * k);
+    page.drawText(l1.text, { x: x0 + pad, y: y0 + h - 7.6 * k, size: l1.size, font: this.bold, color: WHITE });
+    const size2 = 6.6 * k;
     const sufW = this.bold.widthOfTextAtSize(suffix, size2);
-    const l2 = fitText(this.font, head, Math.max(10, maxW - sufW), size2, 5);
-    page.drawText(l2.text, { x: x0 + pad, y: y0 + 2.6, size: l2.size, font: this.font, color: WHITE });
-    page.drawText(suffix, { x: x0 + pad + this.font.widthOfTextAtSize(l2.text, l2.size), y: y0 + 2.6, size: size2, font: this.bold, color: WHITE });
+    const l2 = fitText(this.font, head, Math.max(10, maxW - sufW), size2, 5 * k);
+    page.drawText(l2.text, { x: x0 + pad, y: y0 + 2.6 * k, size: l2.size, font: this.font, color: WHITE });
+    page.drawText(suffix, { x: x0 + pad + this.font.widthOfTextAtSize(l2.text, l2.size), y: y0 + 2.6 * k, size: size2, font: this.bold, color: WHITE });
   }
 
   addSeparator(g: OrderGroup, w: number, h: number) {
@@ -379,7 +475,7 @@ export class Composer {
   }
 
   /** Trang picking list — chèn vào đầu file. */
-  addSummary(placed: PlacedOrder[], statsLine: string, w: number, h: number) {
+  addSummary(placed: PlacedOrder[], statsLine: string, w: number, h: number, showSources = false) {
     const list = pickingList(placed);
     const m = 12;
     const cols = { orders: w - m - 52, qty: w - m - 22 };
@@ -447,9 +543,12 @@ export class Composer {
       y -= titleH;
       for (const line of prod.lines) {
         const varLines = wrap(this.bold, line.variant || '—', size, varW);
-        const rowH = varLines.length * lh + 3;
+        const src = showSources ? sourcesText(line.sources) : '';
+        const rowH = varLines.length * lh + 3 + (src ? lh * 0.8 : 0);
         if (y - rowH < m + 20) start(false);
         varLines.forEach((t, i) => page.drawText(t, { x: varX, y: y - i * lh, size, font: this.bold, color: BLACK }));
+        // nguồn đơn khi gộp nhiều sàn, vd "SPX 2 · TikTok 3"
+        if (src) page.drawText(src, { x: varX, y: y - varLines.length * lh + 1, size: 5.6, font: this.font, color: rgb(0.35, 0.35, 0.35) });
         page.drawText(String(line.orders), { x: cols.orders + 2, y, size, font: this.font, color: BLACK });
         qtyRight(String(line.qty), y - 1, 10);
         y -= rowH;
