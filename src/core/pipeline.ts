@@ -4,9 +4,9 @@
  */
 import { arrangeOrders, type MixedMode, type OrderGroup, type PlacedOrder } from './arrange.ts';
 import { Composer, type Fonts, type RawPageRef } from './compose.ts';
-import { extractLayouts, type PdfjsLike } from './extract.ts';
+import { extractLayouts, extractTextLayouts, type PdfjsLike } from './extract.ts';
 import { isGiftName } from './parser.ts';
-import { parseAllPages } from './platforms.ts';
+import { detectPlatform, parseAllPages } from './platforms.ts';
 import { applyExclusions, type ExclusionOptions } from './exclusions.ts';
 import { ordersCsv, pickingList, type PickLine } from './summary.ts';
 import { giftRows, type Order, type Platform } from './types.ts';
@@ -17,6 +17,17 @@ export interface FileInfo extends SourceFile {
   pages: number;
   /** Các sàn nhận ra trong file (theo thứ tự xuất hiện); rỗng = không nhận ra mẫu đơn */
   platforms: Platform[];
+}
+
+/** Quét nhanh 1 file vừa thả: số trang + các sàn nhận ra (chưa xử lý gì). */
+export async function scanFile(bytes: Uint8Array, pdfjs: PdfjsLike): Promise<{ pages: number; platforms: Platform[]; unknownPages: number }> {
+  const layouts = await extractTextLayouts(bytes, 0, pdfjs);
+  const found = layouts.map(detectPlatform);
+  return {
+    pages: layouts.length,
+    platforms: [...new Set(found.filter((p): p is Platform => !!p))],
+    unknownPages: found.filter((p) => !p).length,
+  };
 }
 
 /** Khổ giấy in (pt). "auto" = khổ của nhãn lớn nhất trong lần in. */

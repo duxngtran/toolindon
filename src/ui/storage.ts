@@ -1,4 +1,7 @@
 /** Lưu tùy chọn + tên ngắn trên máy (localStorage) — không gửi đi đâu. */
+import { DEFAULT_GIFT_KEYWORDS } from '../core/gifts.ts';
+import type { PaperSize } from '../core/pipeline.ts';
+
 export interface UiOptions {
   /** Loại bỏ dòng [QUÀ TẶNG KHÔNG BÁN] — mặc định BẬT cho người dùng mới */
   removeGifts: boolean;
@@ -7,11 +10,14 @@ export interface UiOptions {
   groupBand: boolean;
   qtyMarker: boolean;
   autoPrint: boolean;
+  /** Khổ giấy của máy in; 'auto' = theo nhãn lớn nhất */
+  paper: PaperSize;
 }
 
 const KEY_OPTS = 'tlc.options.v1';
 const KEY_ALIAS = 'tlc.aliases.v1';
 const KEY_EXTRA = 'tlc.exclusions.v1';
+const KEY_GIFT = 'tlc.giftKeywords.v1';
 
 export const DEFAULT_UI_OPTIONS: UiOptions = {
   removeGifts: true,
@@ -20,6 +26,7 @@ export const DEFAULT_UI_OPTIONS: UiOptions = {
   groupBand: true,
   qtyMarker: true,
   autoPrint: false,
+  paper: 'auto',
 };
 
 function read<T>(key: string, fallback: T): T {
@@ -46,3 +53,15 @@ export function loadExtraExclusions(): string[] {
   }
 }
 export const saveExtraExclusions = (list: string[]) => localStorage.setItem(KEY_EXTRA, JSON.stringify(list));
+
+/** Từ khóa quà tặng (người dùng sửa được); chưa lưu → bộ mặc định */
+export function loadGiftKeywords(): string[] {
+  try {
+    const raw = localStorage.getItem(KEY_GIFT);
+    const v = raw ? JSON.parse(raw) : null;
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : [...DEFAULT_GIFT_KEYWORDS];
+  } catch {
+    return [...DEFAULT_GIFT_KEYWORDS];
+  }
+}
+export const saveGiftKeywords = (list: string[]) => localStorage.setItem(KEY_GIFT, JSON.stringify(list));

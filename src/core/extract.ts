@@ -24,6 +24,38 @@ export interface PdfjsLike {
 
 interface RawItem { str?: string; transform?: number[]; width?: number }
 
+/** Mẩu chữ pdfjs → TextItem (toạ độ PDF). */
+export function textItemsOf(raw: unknown[]): TextItem[] {
+  const items: TextItem[] = [];
+  for (const r of raw as RawItem[]) {
+    if (!r.str || !r.transform) continue;
+    const t = r.transform;
+    items.push({
+      str: r.str, x: t[4], y: t[5], w: r.width ?? 0, fs: Math.hypot(t[2], t[3]),
+      rotated: Math.abs(t[1]) > 1e-3 || Math.abs(t[2]) > 1e-3,
+    });
+  }
+  return items;
+}
+
+/** Đọc nhanh chỉ phần chữ (không phân tích nét vẽ) — để nhận sàn khi vừa thả file. */
+export async function extractTextLayouts(bytes: Uint8Array, fileIndex: number, pdfjs: PdfjsLike): Promise<PageLayout[]> {
+  const task = pdfjs.getDocument({ data: bytes.slice(), verbosity: 0, isEvalSupported: false });
+  const pdf = await task.promise;
+  const out: PageLayout[] = [];
+  try {
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const [vx0, vy0, vx1, vy1] = page.view;
+      out.push({ fileIndex, pageIndex: p - 1, width: vx1 - vx0, height: vy1 - vy0, items: textItemsOf((await page.getTextContent()).items), hLines: [] });
+      page.cleanup?.();
+    }
+  } finally {
+    await task.destroy();
+  }
+  return out;
+}
+
 type Paths = ReturnType<typeof interpret>['paths'];
 
 export function thinHorizontalLines(content: Uint8Array, resolve?: FormResolver, paths?: Paths): HLine[] {
@@ -58,19 +90,7 @@ export async function extractLayouts(bytes: Uint8Array, fileIndex: number, pdfjs
       const page = await pdf.getPage(p);
       const tc = await page.getTextContent();
       const [vx0, vy0, vx1, vy1] = page.view;
-      const items: TextItem[] = [];
-      for (const raw of tc.items as RawItem[]) {
-        if (!raw.str || !raw.transform) continue;
-        const t = raw.transform;
-        items.push({
-          str: raw.str,
-          x: t[4],
-          y: t[5],
-          w: raw.width ?? 0,
-          fs: Math.hypot(t[2], t[3]),
-          rotated: Math.abs(t[1]) > 1e-3 || Math.abs(t[2]) > 1e-3,
-        });
-      }
+      const items = textItemsOf(tc.items);
       const libPage = libPages[p - 1];
       const paths = libPage ? interpret(getPageContent(doc, libPage), IDENTITY, formResolver(doc, libPage.node.Resources())).paths : [];
       out.push({
