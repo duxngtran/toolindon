@@ -48,3 +48,12 @@ describe('applyExclusions', () => {
     expect(countExclusionMatches(orders, 'không có')).toBe(0);
   });
 });
+
+describe('applyExclusions — từ khóa quà tùy chỉnh', () => {
+  it('giftKeywords thay cho bộ mặc định; dòng khớp được đánh dấu giftLike', () => {
+    const out = applyExclusions(orders, { removeGifts: true, extraExclusions: [], giftKeywords: ['Dầu Ủ Lồng 1 Lọ'] });
+    expect(out.map((o) => o.rows.map((r) => r.isGift))).toEqual([[false, false], [false, false]]);
+    const out2 = applyExclusions(orders, { removeGifts: false, extraExclusions: [] });
+    expect(out2[0].rows.map((r) => r.giftLike)).toEqual([true, false]);
+  });
+});

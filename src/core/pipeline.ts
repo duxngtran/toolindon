@@ -114,7 +114,7 @@ export async function buildOutput(analysis: Analysis, opts: BuildOptions, fonts:
   }
 
   const removed = chosen.flatMap((o) => giftRows(o));
-  const giftRowsRemoved = removed.filter((r) => isGiftName(r.name)).length;
+  const giftRowsRemoved = removed.filter((r) => r.giftLike ?? isGiftName(r.name)).length;
   const extraRowsRemoved = removed.length - giftRowsRemoved;
   const base = composer.stats.labelPages + composer.stats.separatorPages;
   if (opts.summaryPage && chosen.length) {

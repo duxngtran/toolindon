@@ -63,7 +63,7 @@ export function customerKey(o: Order): string {
 export function distinctProducts(o: Order): { name: string; variant: string; qty: number }[] {
   const map = new Map<string, { name: string; variant: string; qty: number }>();
   for (const r of productRows(o) as OrderRow[]) {
-    if (isGiftName(r.name)) continue;
+    if (r.giftLike ?? isGiftName(r.name)) continue;
     const k = productKey(r.name, r.variant);
     const e = map.get(k);
     if (e) e.qty += r.qty;

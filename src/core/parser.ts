@@ -13,8 +13,8 @@
  */
 import type { Band, HLine, Order, OrderPageInfo, OrderRow, PageLayout, TextItem } from './types.ts';
 
-const GIFT_RE = /^\s*\[\s*QUÀ TẶNG KHÔNG BÁN\s*\]/iu;
-export const isGiftName = (name: string) => GIFT_RE.test(name.normalize('NFC'));
+import { isGiftName } from './gifts.ts';
+export { isGiftName };
 
 const FOOTER_ID_RE = /^Order ID:\s*(\d{6,})\s*$/;
 const EPS = 0.3;

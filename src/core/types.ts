@@ -36,7 +36,10 @@ export interface OrderRow {
   variant: string;
   sellerSku: string;
   qty: number;
+  /** true = bị loại khỏi nhãn (quà đã bỏ hoặc luật loại trừ thêm) */
   isGift: boolean;
+  /** Tên khớp từ khóa quà (kể cả khi người dùng chọn giữ quà) — không tính vào nhặt hàng */
+  giftLike?: boolean;
   /** index trong Order.pages */
   pageRef: number;
   band: Band;
