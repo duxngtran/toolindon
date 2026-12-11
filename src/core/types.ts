@@ -16,6 +16,11 @@ export interface HLine {
   x1: number;
 }
 
+/** Sàn / đơn vị vận chuyển của nhãn */
+export type Platform = 'tiktok' | 'spx' | 'vnpost' | 'ghn' | 'shopee' | 'viettel';
+
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
+
 export interface PageLayout {
   fileIndex: number;
   pageIndex: number;
@@ -23,6 +28,8 @@ export interface PageLayout {
   height: number;
   items: TextItem[];
   hLines: HLine[];
+  /** Khung bao mọi nét vẽ/ảnh trên trang (bỏ nền trắng phủ cả trang) */
+  contentBox?: Rect;
 }
 
 /** Dải ngang trên trang: top > bottom. */
@@ -43,6 +50,9 @@ export interface OrderRow {
   /** index trong Order.pages */
   pageRef: number;
   band: Band;
+  /** Phạm vi ngang được xoá khi bỏ dòng này (mặc định: cả bề ngang trang) */
+  x0?: number;
+  x1?: number;
 }
 
 export interface OrderPageInfo {
@@ -66,7 +76,23 @@ export interface OrderPageInfo {
   tableX1: number;
 }
 
+/**
+ * Bố cục nhãn không phải TikTok (Shopee-family, Viettel): giữ nguyên cả nhãn,
+ * chỉ xoá dòng quà tại chỗ, vẽ lại tổng SL / số thứ tự, rồi cắt đúng vùng nhãn.
+ */
+export interface GenericLayout {
+  /** Vùng nhãn trên trang nguồn (toạ độ PDF) */
+  labelBox: Rect;
+  /** Dòng "Nội dung hàng (Tổng SL sản phẩm: N)" của Shopee — vẽ lại khi N đổi */
+  totalLine?: { x: number; y: number; fs: number; x1: number; band: Band; template: string };
+  /** Số thứ tự in sẵn (Viettel) — che đi và in số mới theo thứ tự sau khi sắp xếp */
+  seqNo?: { x: number; y: number; w: number; fs: number; band: Band; x0: number; x1: number };
+  /** Vùng trống để đặt dải nhóm: từ dưới dòng SP cuối cùng còn giữ đến `floor` */
+  bandSlot: { x0: number; x1: number; floor: number; top: number };
+}
+
 export interface Order {
+  platform: Platform;
   orderId: string;
   trackingNo: string;
   recipientName: string;
@@ -82,6 +108,8 @@ export interface Order {
   pages: OrderPageInfo[];
   /** Có đủ thông tin bố cục để dựng lại nhãn gọn 1 trang */
   composable: boolean;
+  /** Chỉ có ở nhãn không phải TikTok */
+  generic?: GenericLayout;
 }
 
 export const productRows = (o: Order) => o.rows.filter((r) => !r.isGift);

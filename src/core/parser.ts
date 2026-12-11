@@ -198,6 +198,7 @@ export function parseOrders(pages: PageLayout[]): Order[] {
       cur = {
         scans: [],
         order: {
+          platform: 'tiktok',
           orderId: scan.footerId ?? f.boxOrderId ?? `p${layout.fileIndex}-${layout.pageIndex}`,
           trackingNo: f.trackingNo,
           recipientName: f.recipientName,
