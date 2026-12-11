@@ -1,10 +1,11 @@
 /**
  * Luật loại trừ dòng sản phẩm khỏi nhãn:
- *  - removeGifts: bỏ dòng quà theo từ khóa (gifts.ts; mặc định bật)
+ *  - [QUÀ TẶNG KHÔNG BÁN]: LUÔN bỏ (khoá cứng, không phụ thuộc removeGifts / giftKeywords)
+ *  - removeGifts: bỏ dòng quà theo các từ khóa còn lại (gifts.ts; mặc định bật)
  *  - extraExclusions: bỏ thêm dòng có tên SP CHỨA một trong các đoạn chữ này
  * Dòng bị loại được đánh dấu `isGift = true` (= "không in, không tính SL").
  */
-import { DEFAULT_GIFT_KEYWORDS, isGiftName } from './gifts.ts';
+import { DEFAULT_GIFT_KEYWORDS, isGiftName, isLockedGiftName } from './gifts.ts';
 import type { Order } from './types.ts';
 
 export interface ExclusionOptions {
@@ -30,13 +31,14 @@ export function applyExclusions(orders: Order[], opts: ExclusionOptions): Order[
   return orders.map((o) => ({
     ...o,
     rows: o.rows.map((r) => {
-      const giftLike = isGiftName(r.name, kw);
-      return { ...r, giftLike, isGift: (opts.removeGifts && giftLike) || matchesExtra(r.name, opts.extraExclusions) };
+      const locked = isLockedGiftName(r.name);
+      const giftLike = locked || isGiftName(r.name, kw);
+      return { ...r, giftLike, isGift: locked || (opts.removeGifts && giftLike) || matchesExtra(r.name, opts.extraExclusions) };
     }),
   }));
 }
 
 /** Số dòng SP (không tính dòng quà) khớp một đoạn chữ — để xem trước khi xoá. */
 export function countExclusionMatches(orders: Order[], text: string, giftKeywords: readonly string[] = DEFAULT_GIFT_KEYWORDS): number {
-  return orders.reduce((s, o) => s + o.rows.filter((r) => !isGiftName(r.name, giftKeywords) && matchesExtra(r.name, [text])).length, 0);
+  return orders.reduce((s, o) => s + o.rows.filter((r) => !isLockedGiftName(r.name) && !isGiftName(r.name, giftKeywords) && matchesExtra(r.name, [text])).length, 0);
 }

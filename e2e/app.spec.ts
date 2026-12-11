@@ -113,7 +113,10 @@ test('loại trừ sản phẩm: mặc định bỏ quà, hỏi xác nhận trư
   // người dùng mới: ô loại bỏ quà được tích sẵn
   const giftBox = page.getByLabel(/Loại bỏ quà tặng/);
   await expect(giftBox).toBeChecked();
-  await expect(page.locator('#gift-list')).toContainText('[QUÀ TẶNG KHÔNG BÁN]');
+  // [QUÀ TẶNG KHÔNG BÁN] khoá cứng: luôn hiện, không có nút xoá
+  const locked = page.locator('#gift-list .gift-chip.locked');
+  await expect(locked).toHaveText(/\[QUÀ TẶNG KHÔNG BÁN\]/);
+  await expect(locked.locator('button')).toHaveCount(0);
   await expect(page.locator('#gift-list')).toContainText('tặng kèm');
   await expect(page.locator('#gift-list')).toContainText('quà tặng');
 
@@ -140,9 +143,16 @@ test('loại trừ sản phẩm: mặc định bỏ quà, hỏi xác nhận trư
   await page.locator('#extra-list').getByRole('button', { name: /Bỏ luật/ }).click();
   await expect(page.locator('#stats')).toContainText('34 đơn · bỏ 30 dòng quà · 65', { timeout: 30_000 });
 
-  // bỏ tích → giữ dòng quà trên nhãn
+  // bỏ tích → dòng [QUÀ TẶNG KHÔNG BÁN] vẫn bị xoá (khoá cứng)
   await giftBox.uncheck();
-  await expect(page.locator('#stats')).toContainText('bỏ 0 dòng quà', { timeout: 30_000 });
+  await page.locator('#gift-list').getByRole('button', { name: /Bỏ từ khóa/ }).first().click();
+  await expect(page.locator('#stats')).toContainText('34 đơn · bỏ 30 dòng quà · 65', { timeout: 30_000 });
+  // "Mặc định" và tải lại trang vẫn giữ từ khóa khoá cứng
+  await page.getByRole('button', { name: 'Mặc định' }).click();
+  await page.reload();
+  await startWith(page, SAMPLE);
+  await expect(page.locator('#stats')).toContainText('34 đơn · bỏ 30 dòng quà', { timeout: 60_000 });
+  await expect(page.locator('#gift-list .gift-chip.locked')).toHaveText(/\[QUÀ TẶNG KHÔNG BÁN\]/);
 });
 
 test('đa sàn: thả 2 file → nút BẮT ĐẦU; thả file thứ 3 → 3 dòng chờ; bấm → PDF đủ trang của cả 3 file', async ({ page }) => {
